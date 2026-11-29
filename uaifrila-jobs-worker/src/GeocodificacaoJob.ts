@@ -1,34 +1,27 @@
+// GeocodificacaoJob.ts - CORRIGIDO com base no Index.ts antigo do geocodificacao-worker
+// Regras copiadas do Index antigo, sem inventar:
+// - Busca em lote com FOR UPDATE SKIP LOCKED: 2 instancias nao pegam o mesmo endereco
+// - latitude/longitude NULL OU = 0 = sem coordenada
+// - Backoff: so tenta de novo apos GEOCODIFICACAO_RETRY_MINUTOS desde a ultima tentativa
+// - Desiste apos GEOCODIFICACAO_MAX_TENTATIVAS: fica com geocodificacao_erro e sai da fila
+// - Cidade/estado via JOIN cidades + estados (cidade_id -> cidades.nome, estado_id -> estados.sigla)
+// - Sucesso: grava lat/lng + limpa erro. Falha: incrementa tentativas + grava motivo + hora
+// - Nunca apaga coordenada existente, nunca toca em endereco que ja tem lat/lng validos
+// - Sleep 1100ms entre enderecos (Nominatim: 1 req/segundo)
+// - Todo erro gera log. Sem fallback, sem inventar coordenada.
+// Diferenca para o Index antigo: ele era um worker sozinho com seu proprio setInterval.
+// Aqui ele e uma funcao chamada pelo tick do jobs-worker (que ja tem o proprio intervalo).
 import { Pool } from 'pg';
-import dotenv from 'dotenv';
-dotenv.config();
 import { WorkerLogger } from './Logger';
 import { geocodificar } from './Geocodificacao';
-// WORKER DE GEOCODIFICACAO
-// Papel: preencher latitude/longitude dos enderecos salvos SEM coordenadas
-// (salvamento nunca trava por causa do Nominatim - ver GeocodificacaoService na API).
-// Regras:
-// - Busca em lote, com FOR UPDATE SKIP LOCKED: 2 instancias nao pegam o mesmo endereco.
-// - Respeita o limite do Nominatim: 1 req/segundo (sleep 1100ms entre enderecos).
-// - Backoff: so tenta de novo apos GEOCODIFICACAO_RETRY_MINUTOS desde a ultima tentativa.
-//   Tentativa 1 falha as 10h -> proxima as 11h. Assim endereco ruim nao martela o Nominatim.
-// - Desiste apos GEOCODIFICACAO_MAX_TENTATIVAS (padrao 10): fica com geocodificacao_erro
-//   preenchido e sai da fila. Para reativar, zere geocodificacao_tentativas no banco.
-// - Sucesso: grava lat/lng + limpa erro. Falha: incrementa tentativas + grava motivo + hora.
-// - Nunca apaga coordenada existente, nunca toca em endereco que ja tem lat/lng validos.
-// - Todo erro de tick/endereco gera log com erro. Sem fallback, sem inventar coordenada.
-const pool = process.env.DATABASE_URL
-  ? new Pool({ connectionString: process.env.DATABASE_URL, max: 5 })
-  : new Pool({ user: process.env.DB_USER, password: process.env.DB_PASSWORD, host: process.env.DB_HOST, port: Number(process.env.DB_PORT) || 5432, database: process.env.DB_NAME, max: 5 });
-const log = new WorkerLogger(pool);
-const INTERVAL = Number(process.env.GEOCODIFICACAO_INTERVAL_MS) || 60000;
-const BATCH = Number(process.env.GEOCODIFICACAO_BATCH_SIZE) || 10;
-const MAX_TENTATIVAS = Number(process.env.GEOCODIFICACAO_MAX_TENTATIVAS) || 10;
-const RETRY_MINUTOS = Number(process.env.GEOCODIFICACAO_RETRY_MINUTOS) || 60;
-let isProcessing = false;
+
 const sleep = (ms: number) => new Promise(r => setTimeout(r, ms));
-async function tick() {
-  if (isProcessing) { await log.warn('tick ignorado: anterior ainda em execucao'); return; }
-  isProcessing = true;
+
+export async function processarGeocodificacao(pool: Pool, log: WorkerLogger) {
+  const BATCH = Number(process.env.GEOCODIFICACAO_BATCH_SIZE) || 10;
+  const MAX_TENTATIVAS = Number(process.env.GEOCODIFICACAO_MAX_TENTATIVAS) || 10;
+  const RETRY_MINUTOS = Number(process.env.GEOCODIFICACAO_RETRY_MINUTOS) || 60;
+
   const client = await pool.connect();
   try {
     const pendentes = await client.query(
@@ -46,7 +39,7 @@ async function tick() {
        LEFT JOIN cidades c ON c.id = e.cidade_id
        LEFT JOIN estados es ON es.id = c.estado_id`,
       [MAX_TENTATIVAS, RETRY_MINUTOS, BATCH]);
-    await log.info('tick inicio', { pendentes: pendentes.rows.length, batch: BATCH });
+    await log.info('geocodificacao tick inicio', { pendentes: pendentes.rows.length, batch: BATCH });
     let ok = 0, falhou = 0, desistiu = 0;
     for (const end of pendentes.rows) {
       try {
@@ -67,9 +60,7 @@ async function tick() {
       }
       await sleep(1100); // Nominatim: max ~1 req/segundo
     }
-    await log.info('tick fim ok', { ok, falhou, desistiu });
-  } catch (e: any) { await log.error('tick falhou', { erro: String(e?.message || e).slice(0, 500) }); }
-  finally { client.release(); isProcessing = false; }
+    await log.info('geocodificacao tick fim ok', { ok, falhou, desistiu });
+  } catch (e: any) { await log.error('geocodificacao tick falhou', { erro: String(e?.message || e).slice(0, 500) }); }
+  finally { client.release(); }
 }
-log.info('worker iniciado', { intervalMs: INTERVAL, batch: BATCH, maxTentativas: MAX_TENTATIVAS, retryMinutos: RETRY_MINUTOS });
-tick(); setInterval(tick, INTERVAL);
