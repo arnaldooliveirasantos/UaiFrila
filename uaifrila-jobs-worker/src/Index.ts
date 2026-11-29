@@ -1,12 +1,10 @@
-// jobs-worker/src/Index.ts - SO PAGAMENTO / REPASSE / ESCROW - NADA de e-mail aqui
-// PagamentoJob.ts -> POST /api/interno/pagamentos/processar
-// RepasseJob.ts   -> POST /api/interno/repasses/processar + autoConfirmarTurnos
-// EscrowJob.ts    -> transacoes EM_ESCROW sem pagamento_id
+// jobs-worker/src/Index.ts - PAGAMENTO / REPASSE / ESCROW + GEOCODIFICACAO - SEM E-MAIL
 import { Pool } from 'pg';
 import { WorkerLogger } from './Logger';
 import { processarPagamentos } from './PagamentoJob';
 import { processarRepasses, autoConfirmarTurnos } from './RepasseJob';
 import { liberarEscrowAutomatico } from './EscrowJob';
+import { processarGeocodificacao } from './GeocodificacaoJob';
 
 const pool = new Pool({ connectionString: process.env.DATABASE_URL, ssl: { rejectUnauthorized: false }, max: 5 });
 const log = new WorkerLogger(pool);
@@ -22,14 +20,17 @@ async function tick() {
     try { await processarRepasses(log); } catch (e: any) { await log.error('RepasseJob falhou', { erro: String(e?.message || e) }); }
     try { await autoConfirmarTurnos(pool, log); } catch (e: any) { await log.error('autoConfirmarTurnos falhou', { erro: String(e?.message || e) }); }
     try { await liberarEscrowAutomatico(pool, log); } catch (e: any) { await log.error('EscrowJob falhou', { erro: String(e?.message || e) }); }
+    // GEOCODIFICACAO - novo, integrado aqui (nao no email-worker)
+    try { await processarGeocodificacao(pool, log); } catch (e: any) { await log.error('GeocodificacaoJob falhou', { erro: String(e?.message || e) }); }
     await log.info('tick fim ok - jobs-worker');
   } catch (e: any) { await log.error('tick falhou - jobs-worker', { erro: String(e?.message || e) }); }
   finally { emExecucao = false; }
 }
 async function iniciar() {
-  await log.info('jobs-worker V1 - SO PAGAMENTO/REPASSE/ESCROW - sem e-mail', {
+  await log.info('jobs-worker V2 - PAGAMENTO/REPASSE/ESCROW + GEOCODIFICACAO - sem e-mail', {
     intervalMs: INTERVAL_MS, apiUrl: (process.env.API_URL || '').replace(/\/$/, ''),
     temWorkerSecret: Boolean(process.env.WORKER_SECRET), temDatabaseUrl: Boolean(process.env.DATABASE_URL),
+    geocodificacaoBatch: Number(process.env.GEOCODIFICACAO_BATCH || 10),
   });
   setInterval(() => { void tick(); }, INTERVAL_MS);
   await tick();
