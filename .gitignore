@@ -21,3 +21,4 @@ uaifrila-jobs-worker/package-lock.json
 /Uaifrila-smartPhones/.env
 /Uaifrila-smartPhones/*.log
 /Uaifrila-smartPhones/.gradle
+Uaifrila-smartPhones/package-lock.json
