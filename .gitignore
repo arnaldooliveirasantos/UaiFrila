@@ -9,3 +9,8 @@ uaifrila-email-worker/.env
 /Uaifrila-smartPhones/node_modules
 Uaifrila-smartPhones/.env
 /Uaifrila-smartPhones/build
+uaifrila-email-worker/package-lock.json
+uaifrila-jobs-worker/node_modules/.bin/tsc
+/uaifrila-jobs-worker/node_modules
+/uaifrila-jobs-worker/dist
+uaifrila-jobs-worker/package-lock.json

@@ -1,0 +1,3 @@
+2026-11-29T16:00:58.103Z [email-worker] [INFO] email-worker V5 - SO E-MAIL - email_historico_disparos {"intervalMs":10000,"temResendKey":false,"temDatabaseUrl":false,"frontendUrl":"https://hom.uaifrila.com.br"}
+2026-11-29T16:00:58.104Z [email-worker] [INFO] tick inicio - email-worker {"intervalMs":10000}
+2026-11-29T16:00:58.186Z [email-worker] [ERROR] tick falhou - email-worker {"erro":"The server does not support SSL connections"}
