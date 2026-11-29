@@ -1,0 +1,13 @@
+2026-11-29T16:04:54.401Z [email-worker] [INFO] jobs-worker V1 - SO PAGAMENTO/REPASSE/ESCROW - sem e-mail {"intervalMs":30000,"apiUrl":"","temWorkerSecret":false,"temDatabaseUrl":false}
+2026-11-29T16:04:54.403Z [email-worker] [INFO] tick inicio - jobs-worker {"intervalMs":30000}
+2026-11-29T16:04:54.404Z [email-worker] [ERROR] pagamentos: WORKER_SECRET não definido — job ignorado
+2026-11-29T16:04:54.405Z [email-worker] [ERROR] repasses: WORKER_SECRET não definido — job ignorado
+2026-11-29T16:04:54.465Z [email-worker] [ERROR] autoConfirmarTurnos falhou {"erro":"The server does not support SSL connections"}
+2026-11-29T16:04:54.529Z [email-worker] [ERROR] EscrowJob falhou {"erro":"The server does not support SSL connections"}
+2026-11-29T16:04:54.529Z [email-worker] [INFO] tick fim ok - jobs-worker
+2026-11-29T16:05:24.410Z [email-worker] [INFO] tick inicio - jobs-worker {"intervalMs":30000}
+2026-11-29T16:05:24.411Z [email-worker] [ERROR] pagamentos: WORKER_SECRET não definido — job ignorado
+2026-11-29T16:05:24.411Z [email-worker] [ERROR] repasses: WORKER_SECRET não definido — job ignorado
+2026-11-29T16:05:24.463Z [email-worker] [ERROR] autoConfirmarTurnos falhou {"erro":"The server does not support SSL connections"}
+2026-11-29T16:05:24.517Z [email-worker] [ERROR] EscrowJob falhou {"erro":"The server does not support SSL connections"}
+2026-11-29T16:05:24.517Z [email-worker] [INFO] tick fim ok - jobs-worker

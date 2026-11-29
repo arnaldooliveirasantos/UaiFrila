@@ -6,4 +6,4 @@ COPY tsconfig.json ./
 COPY src ./src
 RUN npm run build
 RUN npm prune --omit=dev
-CMD ["node", "dist/index.js"]
+CMD ["node", "dist/Index.js"]
