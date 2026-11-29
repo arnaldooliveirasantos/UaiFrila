@@ -1,56 +1,66 @@
-// GeocodificacaoJob.ts - NOVO - integra uaifrila-geocodificacao-worker no jobs-worker
-// Usa Geocodificacao.ts (intacto) - Nominatim 1 req/seg, timeout 6s, retorna motivo
-// Atualiza enderecos sem coordenadas (lat/lng ou latitude/longitude null)
-// Nao cria endereco, nao apaga, so preenche coordenadas faltantes
+// GeocodificacaoJob.ts - CORRIGIDO com base no Index.ts antigo do geocodificacao-worker
+// Regras copiadas do Index antigo, sem inventar:
+// - Busca em lote com FOR UPDATE SKIP LOCKED: 2 instancias nao pegam o mesmo endereco
+// - latitude/longitude NULL OU = 0 = sem coordenada
+// - Backoff: so tenta de novo apos GEOCODIFICACAO_RETRY_MINUTOS desde a ultima tentativa
+// - Desiste apos GEOCODIFICACAO_MAX_TENTATIVAS: fica com geocodificacao_erro e sai da fila
+// - Cidade/estado via JOIN cidades + estados (cidade_id -> cidades.nome, estado_id -> estados.sigla)
+// - Sucesso: grava lat/lng + limpa erro. Falha: incrementa tentativas + grava motivo + hora
+// - Nunca apaga coordenada existente, nunca toca em endereco que ja tem lat/lng validos
+// - Sleep 1100ms entre enderecos (Nominatim: 1 req/segundo)
+// - Todo erro gera log. Sem fallback, sem inventar coordenada.
+// Diferenca para o Index antigo: ele era um worker sozinho com seu proprio setInterval.
+// Aqui ele e uma funcao chamada pelo tick do jobs-worker (que ja tem o proprio intervalo).
 import { Pool } from 'pg';
 import { WorkerLogger } from './Logger';
 import { geocodificar } from './Geocodificacao';
 
-const BATCH = Number(process.env.GEOCODIFICACAO_BATCH || 10);
-const ESPERA_MS = 1100; // Nominatim: 1 req/segundo
-
-function sleep(ms: number) { return new Promise(r => setTimeout(r, ms)); }
+const sleep = (ms: number) => new Promise(r => setTimeout(r, ms));
 
 export async function processarGeocodificacao(pool: Pool, log: WorkerLogger) {
-  // Descobre quais colunas de coordenada existem (lat/lng ou latitude/longitude)
-  const colsRes = await pool.query(`SELECT column_name FROM information_schema.columns WHERE table_name = 'enderecos'`);
-  const cols = new Set(colsRes.rows.map((r: any) => r.column_name as string));
-  const colLat = cols.has('latitude') ? 'latitude' : cols.has('lat') ? 'lat' : null;
-  const colLng = cols.has('longitude') ? 'longitude' : cols.has('lng') ? 'lng' : null;
-  if (!colLat || !colLng) { await log.warn('geocodificacao: tabela enderecos sem coluna de coordenada', { colunas: [...cols].join(', ') }); return; }
-  // Colunas de endereco - tenta os nomes mais comuns
-  const pick = (...nomes: string[]) => nomes.find(n => cols.has(n)) || null;
-  const cLog = pick('logradouro', 'rua', 'endereco');
-  const cNum = pick('numero', 'numero_endereco');
-  const cBairro = pick('bairro');
-  const cCidade = pick('cidade', 'cidade_nome');
-  const cEstado = pick('estado', 'uf', 'estado_sigla');
-  const cCep = pick('cep');
+  const BATCH = Number(process.env.GEOCODIFICACAO_BATCH_SIZE) || 10;
+  const MAX_TENTATIVAS = Number(process.env.GEOCODIFICACAO_MAX_TENTATIVAS) || 10;
+  const RETRY_MINUTOS = Number(process.env.GEOCODIFICACAO_RETRY_MINUTOS) || 60;
 
-  const { rows } = await pool.query(
-    `SELECT id, ${cLog ? `"${cLog}" AS logradouro` : 'NULL AS logradouro'}, ${cNum ? `"${cNum}" AS numero` : 'NULL AS numero'}, ${cBairro ? `"${cBairro}" AS bairro` : 'NULL AS bairro'}, ${cCidade ? `"${cCidade}" AS cidade` : 'NULL AS cidade'}, ${cEstado ? `"${cEstado}" AS estado` : 'NULL AS estado'}, ${cCep ? `"${cCep}" AS cep` : 'NULL AS cep'}
-     FROM enderecos WHERE "${colLat}" IS NULL OR "${colLng}" IS NULL ORDER BY id ASC LIMIT $1`,
-    [BATCH]
-  );
-  if (!rows.length) { await log.info('geocodificacao: nenhum endereco sem coordenada', {}); return; }
-  await log.info('geocodificacao: enderecos sem coordenada', { qtd: rows.length });
-
-  for (const end of rows) {
-    const r = await geocodificar({
-      logradouro: end.logradouro || undefined,
-      numero: end.numero || undefined,
-      bairro: end.bairro || undefined,
-      cidade: end.cidade || undefined,
-      estado: end.estado || undefined,
-      cep: end.cep || undefined,
-    });
-    if (r.coords) {
-      await pool.query(`UPDATE enderecos SET "${colLat}" = $2, "${colLng}" = $3, atualizado_em = NOW() WHERE id = $1`, [end.id, r.coords.latitude, r.coords.longitude]);
-      await log.info('geocodificacao ok', { endereco_id: end.id, latitude: r.coords.latitude, longitude: r.coords.longitude });
-    } else {
-      // Nao apaga, nao marca como falho definitivo - deixa para proximo tick, so loga o motivo
-      await log.warn('geocodificacao sem resultado', { endereco_id: end.id, motivo: r.motivo });
+  const client = await pool.connect();
+  try {
+    const pendentes = await client.query(
+      `WITH locked AS (
+         SELECT id FROM enderecos
+         WHERE (latitude IS NULL OR longitude IS NULL OR latitude = 0 OR longitude = 0)
+           AND COALESCE(geocodificacao_tentativas, 0) < $1::int
+           AND (geocodificacao_ultima_tentativa IS NULL OR geocodificacao_ultima_tentativa < NOW() - ($2::int || ' minutes')::interval)
+         ORDER BY COALESCE(geocodificacao_ultima_tentativa, criado_em) ASC
+         LIMIT $3::int FOR UPDATE SKIP LOCKED
+       )
+       SELECT e.id, e.logradouro, e.numero, e.bairro, e.cep, c.nome AS cidade_nome, es.sigla AS estado_sigla,
+              COALESCE(e.geocodificacao_tentativas, 0) AS tentativas
+       FROM enderecos e JOIN locked ON locked.id = e.id
+       LEFT JOIN cidades c ON c.id = e.cidade_id
+       LEFT JOIN estados es ON es.id = c.estado_id`,
+      [MAX_TENTATIVAS, RETRY_MINUTOS, BATCH]);
+    await log.info('geocodificacao tick inicio', { pendentes: pendentes.rows.length, batch: BATCH });
+    let ok = 0, falhou = 0, desistiu = 0;
+    for (const end of pendentes.rows) {
+      try {
+        const r = await geocodificar({ logradouro: end.logradouro, numero: end.numero, bairro: end.bairro, cidade: end.cidade_nome, estado: end.estado_sigla, cep: end.cep });
+        if (r.coords) {
+          await client.query(`UPDATE enderecos SET latitude=$2, longitude=$3, geocodificacao_tentativas=COALESCE(geocodificacao_tentativas,0)+1, geocodificacao_ultima_tentativa=NOW(), geocodificacao_erro=NULL, atualizado_em=NOW() WHERE id=$1`, [end.id, r.coords.latitude, r.coords.longitude]);
+          ok++; await log.info('geocodificado', { endereco_id: end.id, cidade: end.cidade_nome, cep: end.cep });
+        } else {
+          const novaTentativa = Number(end.tentativas) + 1;
+          await client.query(`UPDATE enderecos SET geocodificacao_tentativas=$2, geocodificacao_ultima_tentativa=NOW(), geocodificacao_erro=$3, atualizado_em=NOW() WHERE id=$1`, [end.id, novaTentativa, r.motivo]);
+          falhou++;
+          if (novaTentativa >= MAX_TENTATIVAS) { desistiu++; await log.warn('desistiu apos max tentativas', { endereco_id: end.id, cidade: end.cidade_nome, cep: end.cep, motivo: r.motivo, tentativas: novaTentativa }); }
+          else await log.warn('falha, tenta de novo depois', { endereco_id: end.id, cidade: end.cidade_nome, cep: end.cep, motivo: r.motivo, tentativas: novaTentativa });
+        }
+      } catch (e: any) {
+        falhou++; await log.error('erro ao processar endereco', { endereco_id: end.id, erro: String(e?.message || e).slice(0, 500) });
+        try { await client.query(`UPDATE enderecos SET geocodificacao_tentativas=COALESCE(geocodificacao_tentativas,0)+1, geocodificacao_ultima_tentativa=NOW(), geocodificacao_erro='ERRO_WORKER', atualizado_em=NOW() WHERE id=$1`, [end.id]); } catch (e2: any) { await log.error('erro ao gravar falha', { endereco_id: end.id, erro: String(e2?.message || e2).slice(0, 500) }); }
+      }
+      await sleep(1100); // Nominatim: max ~1 req/segundo
     }
-    await sleep(ESPERA_MS); // 1 req/segundo - regra do Nominatim
-  }
+    await log.info('geocodificacao tick fim ok', { ok, falhou, desistiu });
+  } catch (e: any) { await log.error('geocodificacao tick falhou', { erro: String(e?.message || e).slice(0, 500) }); }
+  finally { client.release(); }
 }

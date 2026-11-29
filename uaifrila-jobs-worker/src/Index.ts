@@ -20,17 +20,18 @@ async function tick() {
     try { await processarRepasses(log); } catch (e: any) { await log.error('RepasseJob falhou', { erro: String(e?.message || e) }); }
     try { await autoConfirmarTurnos(pool, log); } catch (e: any) { await log.error('autoConfirmarTurnos falhou', { erro: String(e?.message || e) }); }
     try { await liberarEscrowAutomatico(pool, log); } catch (e: any) { await log.error('EscrowJob falhou', { erro: String(e?.message || e) }); }
-    // GEOCODIFICACAO - novo, integrado aqui (nao no email-worker)
     try { await processarGeocodificacao(pool, log); } catch (e: any) { await log.error('GeocodificacaoJob falhou', { erro: String(e?.message || e) }); }
     await log.info('tick fim ok - jobs-worker');
   } catch (e: any) { await log.error('tick falhou - jobs-worker', { erro: String(e?.message || e) }); }
   finally { emExecucao = false; }
 }
 async function iniciar() {
-  await log.info('jobs-worker V2 - PAGAMENTO/REPASSE/ESCROW + GEOCODIFICACAO - sem e-mail', {
+  await log.info('jobs-worker V2.1 - PAGAMENTO/REPASSE/ESCROW + GEOCODIFICACAO (corrigido pelo Index antigo)', {
     intervalMs: INTERVAL_MS, apiUrl: (process.env.API_URL || '').replace(/\/$/, ''),
     temWorkerSecret: Boolean(process.env.WORKER_SECRET), temDatabaseUrl: Boolean(process.env.DATABASE_URL),
-    geocodificacaoBatch: Number(process.env.GEOCODIFICACAO_BATCH || 10),
+    geocodificacaoBatchSize: Number(process.env.GEOCODIFICACAO_BATCH_SIZE) || 10,
+    geocodificacaoMaxTentativas: Number(process.env.GEOCODIFICACAO_MAX_TENTATIVAS) || 10,
+    geocodificacaoRetryMinutos: Number(process.env.GEOCODIFICACAO_RETRY_MINUTOS) || 60,
   });
   setInterval(() => { void tick(); }, INTERVAL_MS);
   await tick();
