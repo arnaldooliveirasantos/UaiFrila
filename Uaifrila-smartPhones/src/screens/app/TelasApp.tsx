@@ -1,74 +1,55 @@
 import React, { useEffect, useState } from 'react';
-import { View, Text, ScrollView, FlatList, TextInput } from 'react-native';
+import { View, Text, ScrollView, TextInput } from 'react-native';
 import { useTheme } from '../../context/ThemeContext';
 import { useAuth } from '../../context/AuthContext';
 import { AppButton, ErrorBox } from '../../components/AppButton';
-import { apiFetch } from '../../services/api';
 import { VagaService } from '../../services/VagaService';
-import { useFiltroMural } from '../../hooks/useFiltroMural';
+import { apiFetch } from '../../services/api';
+export { TelaMural } from './TelaMural';
 export function TelaHome({ navigation }: any) {
   const { styles } = useTheme(); const { usuario, logout } = useAuth();
   const tipo = (usuario?.tipo_chave || 'FREELA').toString().toUpperCase();
-  return (
-    <ScrollView contentContainerStyle={styles.scroll}>
-      <Text style={styles.title}>Início</Text>
-      <Text style={styles.subtitle}>Olá, {usuario?.nome || usuario?.email} - Perfil: {tipo}</Text>
-      <View style={styles.cardHighlight}><Text style={styles.label}>Ação rápida</Text><Text style={styles.subtitle}>{tipo === 'CONTRATANTE' ? 'Publique uma vaga e receba candidatos.' : 'Veja o Mural e candidate-se para trampos perto de você.'}</Text></View>
-      <AppButton title={tipo === 'CONTRATANTE' ? 'Publicar vaga' : 'Ver Mural'} onPress={() => navigation.navigate(tipo === 'CONTRATANTE' ? 'Publicar' : 'Mural')} />
-      <View style={{ height: 12 }} />
-      <AppButton title="Meus Trampos" variant="secondary" onPress={() => navigation.navigate('Trampos')} />
-      <View style={{ height: 12 }} />
-      <AppButton title="Sair" variant="secondary" onPress={async () => { await logout(); }} />
-    </ScrollView>
-  );
+  return (<ScrollView contentContainerStyle={styles.scroll}>
+    <Text style={styles.title}>Inicio</Text>
+    <Text style={styles.subtitle}>Ola, {usuario?.nome || usuario?.email} - Perfil: {tipo}</Text>
+    <View style={styles.cardHighlight}><Text style={styles.label}>Acao rapida</Text><Text style={styles.subtitle}>{tipo === 'CONTRATANTE' ? 'Publique uma vaga e receba candidatos.' : 'Veja o Mural e candidate-se para trampos perto de voce.'}</Text></View>
+    <AppButton title={tipo === 'CONTRATANTE' ? 'Publicar vaga' : 'Ver Mural'} onPress={() => navigation.navigate(tipo === 'CONTRATANTE' ? 'Publicar' : 'Mural')} />
+    <View style={{ height: 12 }} /><AppButton title='Meus Trampos' variant='secondary' onPress={() => navigation.navigate('Trampos')} />
+    <View style={{ height: 12 }} /><AppButton title='Sair' variant='secondary' onPress={async () => { await logout(); }} />
+  </ScrollView>);
 }
-export function TelaMural() {
-  const { styles } = useTheme(); const [lista, setLista] = useState<any[]>([]); const [erro, setErro] = useState(''); const [carregando, setCarregando] = useState(false); const [offline, setOffline] = useState(false); const { filtro, salvar } = useFiltroMural();
-  const carregar = async () => { setCarregando(true); setErro(''); try { const r = await VagaService.mural(filtro); setLista(r.lista); setOffline(r.offline); } catch (e: any) { setErro(e.message); } finally { setCarregando(false); } };
-  useEffect(() => { carregar(); }, [filtro]);
-  return (
-    <ScrollView contentContainerStyle={styles.scroll}>
-      <Text style={styles.title}>Mural</Text>
-      {offline && <Text style={styles.subtitle}>⚠️ Sem conexão - mostrando o último mural salvo.</Text>}
-      <ErrorBox msg={erro} />
-      <Text style={styles.label}>Filtro salvo</Text>
-      <TextInput style={styles.input} value={filtro.q || ''} onChangeText={(v) => salvar({ ...filtro, q: v })} placeholder="Buscar por função ou cidade" accessibilityLabel="Filtrar mural" />
-      <View style={{ height: 12 }} />
-      <AppButton title="Recarregar" onPress={carregar} loading={carregando} />
-      <View style={{ height: 12 }} />
-      {lista.length === 0 ? <Text style={styles.subtitle}>Nenhum item. A API não retornou dados - sem dados inventados.</Text> : <FlatList scrollEnabled={false} data={lista} keyExtractor={(_, i) => String(i)} renderItem={({ item }) => (<View style={styles.card}><Text style={styles.label}>{item.titulo || item.nome || 'Item'}</Text><Text style={styles.subtitle}>{JSON.stringify(item).slice(0, 220)}</Text></View>)} />}
-    </ScrollView>
-  );
-}
-export function TelaPublicar() {
-  const { styles } = useTheme(); const [erro, setErro] = useState('');
-  return (<ScrollView contentContainerStyle={styles.scroll}><Text style={styles.title}>Publicar Vaga</Text><Text style={styles.subtitle}>Usa a mesma API do web (POST /api/vagas). O wizard completo de dias/turnos segue TelaCadastroVaga do frontend.</Text><ErrorBox msg={erro} /><AppButton title="Publicar" onPress={async () => { try { await VagaService.publicar({ titulo: 'Preencha no formulário completo' }); } catch (e: any) { setErro(e.message); } }} /></ScrollView>);
+export function TelaPublicar({ navigation }: any) {
+  const { styles } = useTheme(); const { usuario } = useAuth();
+  const [titulo, setTitulo] = useState(''); const [descricao, setDescricao] = useState('');
+  const [valorServico, setValorServico] = useState(''); const [valorTransporte, setValorTransporte] = useState('0');
+  const [erro, setErro] = useState(''); const [carregando, setCarregando] = useState(false);
+  const publicar = async () => {
+    if (!titulo.trim()) { setErro('Titulo obrigatorio'); return; }
+    if (!Number(valorServico)) { setErro('Valor do servico obrigatorio'); return; }
+    setCarregando(true); setErro('');
+    try {
+      // Mesma API do web: POST /api/vagas. Endereco/datas/turnos completos ficam na etapa web;
+      // aqui o minimo valido: usa endereco ativo do usuario via /api/enderecos/ativo e data de amanha.
+      const end: any = await apiFetch('/api/enderecos/ativo');
+      const enderecoId = end?.data?.id ?? end?.id ?? end?.endereco?.id;
+      if (!enderecoId) throw new Error('Cadastre um endereco ativo no Perfil antes de publicar.');
+      const amanha = new Date(Date.now() + 86400000); const fim = new Date(amanha.getTime() + 4 * 3600000);
+      const iso = (d: Date) => d.toISOString().slice(0, 16);
+      await VagaService.publicar({ titulo: titulo.trim(), descricao, valor_servico: Number(valorServico), valor_transporte: Number(valorTransporte) || 0, funcao_id: 1, endereco_id: enderecoId, contratante_id: usuario?.id, data_inicio_local: iso(amanha), data_fim_local: iso(fim), timezone: 'America/Sao_Paulo' });
+      navigation.navigate('Trampos');
+    } catch (e: any) { setErro(e.message); } finally { setCarregando(false); }
+  };
+  return (<ScrollView contentContainerStyle={styles.scroll}><Text style={styles.title}>Publicar Vaga</Text><Text style={styles.subtitle}>Publicacao basica com a mesma API do web. O wizard completo (turnos/dias) continua no web.</Text><ErrorBox msg={erro} />
+    <Text style={styles.label}>Titulo *</Text><TextInput style={styles.input} value={titulo} onChangeText={setTitulo} placeholder="Ex: Garcom para evento" />
+    <View style={{ height: 12 }} /><Text style={styles.label}>Descricao</Text><TextInput style={styles.input} value={descricao} onChangeText={setDescricao} placeholder="Descreva o servico" />
+    <View style={{ height: 12 }} /><Text style={styles.label}>Valor servico (R$) *</Text><TextInput style={styles.input} value={valorServico} onChangeText={setValorServico} keyboardType="decimal-pad" placeholder="150" />
+    <View style={{ height: 12 }} /><Text style={styles.label}>Valor transporte (R$)</Text><TextInput style={styles.input} value={valorTransporte} onChangeText={setValorTransporte} keyboardType="decimal-pad" placeholder="0" />
+    <View style={{ height: 16 }} /><AppButton title="Publicar" onPress={publicar} loading={carregando} /></ScrollView>);
 }
 export function TelaTrampos() {
-  const { styles } = useTheme(); const [lista, setLista] = useState<any[]>([]); const [erro, setErro] = useState('');
-  useEffect(() => { VagaService.minhas().then((d) => setLista(d)).catch((e) => setErro(e.message)); }, []);
-  return (<ScrollView contentContainerStyle={styles.scroll}><Text style={styles.title}>Meus Trampos</Text><ErrorBox msg={erro} />{lista.map((it, i) => (<View key={i} style={styles.card}><Text style={styles.subtitle}>{JSON.stringify(it).slice(0, 220)}</Text></View>))}</ScrollView>);
-}
-export function TelaCandidatos() {
-  const { styles } = useTheme(); const [lista, setLista] = useState<any[]>([]); const [erro, setErro] = useState('');
-  useEffect(() => { apiFetch('/api/candidaturas').then((d) => setLista(d.data || d.candidaturas || [])).catch((e) => setErro(e.message)); }, []);
-  return (<ScrollView contentContainerStyle={styles.scroll}><Text style={styles.title}>Candidatos</Text><ErrorBox msg={erro} />{lista.map((it, i) => (<View key={i} style={styles.card}><Text style={styles.subtitle}>{JSON.stringify(it).slice(0, 220)}</Text></View>))}</ScrollView>);
-}
-export function TelaGanhos() {
-  const { styles } = useTheme(); const [lista, setLista] = useState<any[]>([]); const [erro, setErro] = useState('');
-  useEffect(() => { apiFetch('/api/ganhos').then((d) => setLista([d.data || d])).catch((e) => setErro(e.message)); }, []);
-  return (<ScrollView contentContainerStyle={styles.scroll}><Text style={styles.title}>Meus Ganhos</Text><ErrorBox msg={erro} />{lista.map((it, i) => (<View key={i} style={styles.card}><Text style={styles.subtitle}>{JSON.stringify(it).slice(0, 220)}</Text></View>))}</ScrollView>);
-}
-export function TelaPix() {
-  const { styles } = useTheme();
-  return (<ScrollView contentContainerStyle={styles.scroll}><Text style={styles.title}>Dados Pix</Text><Text style={styles.subtitle}>Mesma API do web - DadosPix. Preencha sua chave Pix para receber.</Text></ScrollView>);
-}
-export function TelaNotificacoes() {
-  const { styles } = useTheme(); const [lista, setLista] = useState<any[]>([]); const [erro, setErro] = useState('');
-  useEffect(() => { apiFetch('/api/notificacoes').then((d) => setLista(d.data || d.notificacoes || [])).catch((e) => setErro(e.message)); }, []);
-  return (<ScrollView contentContainerStyle={styles.scroll}><Text style={styles.title}>Notificações</Text><ErrorBox msg={erro} />{lista.map((it, i) => (<View key={i} style={styles.card}><Text style={styles.subtitle}>{JSON.stringify(it).slice(0, 220)}</Text></View>))}</ScrollView>);
-}
-export function TelaFuncoes() {
-  const { styles } = useTheme();
-  return (<ScrollView contentContainerStyle={styles.scroll}><Text style={styles.title}>Minhas Funções</Text><Text style={styles.subtitle}>Mesma API do web - MinhasFuncoes.</Text></ScrollView>);
+  const { styles } = useTheme(); const [lista, setLista] = useState<any[]>([]); const [erro, setErro] = useState(''); const [carregando, setCarregando] = useState(false);
+  const carregar = async () => { setCarregando(true); setErro(''); try { const r = await VagaService.minhas(); setLista(Array.isArray(r) ? r : []); } catch (e: any) { setErro(e.message); } finally { setCarregando(false); } };
+  useEffect(() => { carregar(); }, []);
+  return (<ScrollView contentContainerStyle={styles.scroll}><Text style={styles.title}>Meus Trampos</Text><ErrorBox msg={erro} /><AppButton title="Recarregar" onPress={carregar} loading={carregando} /><View style={{ height: 12 }} />
+    {lista.length === 0 ? <Text style={styles.subtitle}>Nenhum trampo. Publique uma vaga ou candidate-se no Mural.</Text> : lista.map((v: any, i: number) => (<View key={String(v.id ?? i)} style={styles.card}><Text style={styles.label}>{v.funcao || v.titulo || 'Vaga'}</Text><Text style={styles.subtitle}>{v.titulo || v.descricao || ''}</Text><Text style={styles.subtitle}>Status: {v.status_chave || v.status || ''}</Text></View>))}</ScrollView>);
 }
