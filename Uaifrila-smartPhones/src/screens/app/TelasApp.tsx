@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { View, Text, ScrollView, TextInput } from 'react-native';
+import { View, Text, ScrollView, TextInput, TouchableOpacity } from 'react-native';
 import { useTheme } from '../../context/ThemeContext';
 import { useAuth } from '../../context/AuthContext';
 import { AppButton, ErrorBox } from '../../components/AppButton';
@@ -23,7 +23,10 @@ export function TelaPublicar({ navigation }: any) {
   const [titulo, setTitulo] = useState(''); const [descricao, setDescricao] = useState('');
   const [valorServico, setValorServico] = useState(''); const [valorTransporte, setValorTransporte] = useState('0');
   const [erro, setErro] = useState(''); const [carregando, setCarregando] = useState(false);
+  const [funcoes, setFuncoes] = useState<any[]>([]); const [funcaoId, setFuncaoId] = useState<number | null>(null);
+  useEffect(() => { (async () => { try { const d = await apiFetch('/api/funcoes'); const l = d?.data || d?.funcoes || d || []; setFuncoes(Array.isArray(l) ? l : []); if (Array.isArray(l) && l[0]?.id) setFuncaoId(Number(l[0].id)); } catch (e: any) { setErro(e.message); } })(); }, []);
   const publicar = async () => {
+    if (!funcaoId) { setErro('Escolha a funcao da vaga'); return; }
     if (!titulo.trim()) { setErro('Titulo obrigatorio'); return; }
     if (!Number(valorServico)) { setErro('Valor do servico obrigatorio'); return; }
     setCarregando(true); setErro('');
@@ -35,7 +38,7 @@ export function TelaPublicar({ navigation }: any) {
       if (!enderecoId) throw new Error('Cadastre um endereco ativo no Perfil antes de publicar.');
       const amanha = new Date(Date.now() + 86400000); const fim = new Date(amanha.getTime() + 4 * 3600000);
       const iso = (d: Date) => d.toISOString().slice(0, 16);
-      await VagaService.publicar({ titulo: titulo.trim(), descricao, valor_servico: Number(valorServico), valor_transporte: Number(valorTransporte) || 0, funcao_id: 1, endereco_id: enderecoId, contratante_id: usuario?.id, data_inicio_local: iso(amanha), data_fim_local: iso(fim), timezone: 'America/Sao_Paulo' });
+      await VagaService.publicar({ titulo: titulo.trim(), descricao, valor_servico: Number(valorServico), valor_transporte: Number(valorTransporte) || 0, funcao_id: funcaoId, endereco_id: enderecoId, contratante_id: usuario?.id, data_inicio_local: iso(amanha), data_fim_local: iso(fim), timezone: 'America/Sao_Paulo' });
       navigation.navigate('Trampos');
     } catch (e: any) { setErro(e.message); } finally { setCarregando(false); }
   };
@@ -44,6 +47,7 @@ export function TelaPublicar({ navigation }: any) {
     <View style={{ height: 12 }} /><Text style={styles.label}>Descricao</Text><TextInput style={styles.input} value={descricao} onChangeText={setDescricao} placeholder="Descreva o servico" />
     <View style={{ height: 12 }} /><Text style={styles.label}>Valor servico (R$) *</Text><TextInput style={styles.input} value={valorServico} onChangeText={setValorServico} keyboardType="decimal-pad" placeholder="150" />
     <View style={{ height: 12 }} /><Text style={styles.label}>Valor transporte (R$)</Text><TextInput style={styles.input} value={valorTransporte} onChangeText={setValorTransporte} keyboardType="decimal-pad" placeholder="0" />
+    <View style={{ height: 12 }} /><Text style={styles.label}>Funcao *</Text>{funcoes.map((f: any) => (<TouchableOpacity key={String(f.id)} onPress={() => setFuncaoId(Number(f.id))} style={[styles.card, { borderWidth: funcaoId === Number(f.id) ? 4 : 2 }]}><Text style={styles.subtitle}>{f.nome || f.titulo || f.funcao}</Text></TouchableOpacity>))}
     <View style={{ height: 16 }} /><AppButton title="Publicar" onPress={publicar} loading={carregando} /></ScrollView>);
 }
 export function TelaTrampos() {

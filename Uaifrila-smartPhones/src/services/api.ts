@@ -4,7 +4,7 @@ import * as Keychain from 'react-native-keychain';
 import { API_URL } from '../config/env';
 
 export function getApiUrl(): string {
-  if (!API_URL) throw new Error('EXPO_PUBLIC_API_URL nao definido no .env');
+  if (!API_URL) throw new Error('API_URL vazio no .env - defina API_URL=https://hom-api.uaifrila.com.br');
   return API_URL.replace(/\/api\/?$/, '').replace(/\/$/, '');
 }
 function join(path: string) {

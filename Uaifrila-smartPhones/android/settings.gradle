@@ -1,6 +1,37 @@
-pluginManagement { includeBuild("../node_modules/@react-native/gradle-plugin") }
-plugins { id("com.facebook.react.settings") }
-extensions.configure(com.facebook.react.ReactSettingsExtension){ ex -> ex.autolinkLibrariesFromCommand() }
+pluginManagement {
+    includeBuild("../node_modules/@react-native/gradle-plugin")
+}
+
+plugins {
+    id("com.facebook.react.settings")
+}
+
 rootProject.name = 'UaifrilaSmartPhones'
 include ':app'
+
+// Libs manuais - autolinking automatico nao existe nesta versao do plugin
+include ':notifee'
+project(':notifee').projectDir = new File(rootProject.projectDir, '../node_modules/@notifee/react-native/android')
+
+include ':asyncstorage'
+project(':asyncstorage').projectDir = new File(rootProject.projectDir, '../node_modules/@react-native-async-storage/async-storage/android')
+
+include ':biometrics'
+project(':biometrics').projectDir = new File(rootProject.projectDir, '../node_modules/react-native-biometrics/android')
+
+include ':imagepicker'
+project(':imagepicker').projectDir = new File(rootProject.projectDir, '../node_modules/react-native-image-picker/android')
+
+include ':keychain'
+project(':keychain').projectDir = new File(rootProject.projectDir, '../node_modules/react-native-keychain/android')
+
+include ':safeareacontext'
+project(':safeareacontext').projectDir = new File(rootProject.projectDir, '../node_modules/react-native-safe-area-context/android')
+
+include ':rnscreens'
+project(':rnscreens').projectDir = new File(rootProject.projectDir, '../node_modules/react-native-screens/android')
+
+include ':vectoricons'
+project(':vectoricons').projectDir = new File(rootProject.projectDir, '../node_modules/react-native-vector-icons/android')
+
 includeBuild('../node_modules/@react-native/gradle-plugin')

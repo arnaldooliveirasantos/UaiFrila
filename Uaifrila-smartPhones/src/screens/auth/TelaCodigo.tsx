@@ -6,10 +6,11 @@ import { apiGetPublic } from '../../services/api';
 import { useAuth } from '../../context/AuthContext';
 export function TelaCodigo({ route, navigation }: any) {
   const { styles } = useTheme();
-  const { email, tipo } = route.params;
+  const { email, tipo } = route?.params ?? {};
   const [codigo, setCodigo] = useState(''); const [erro, setErro] = useState(''); const [carregando, setCarregando] = useState(false);
   const { login } = useAuth();
   const validar = async () => {
+    if (!email) { setErro('Sessao expirada. Volte e informe o e-mail novamente.'); return; }
     if (codigo.length !== 6) { setErro('Digite os 6 digitos'); return; }
     setCarregando(true); setErro('');
     try {
