@@ -1,6 +1,7 @@
 import { Pool } from 'pg';
 import { BaseModel } from '../models/BaseModel';
 import { clienteAtual } from '../config/Transaction';
+import { registrarErro } from '../utils/registrarErro';
 // BaseRepository usa SEMPRE o client da transacao da request (AsyncLocalStorage).
 // Fora de request (seed/job) usa o pool. Nenhum repository pode chamar pool.connect()/BEGIN.
 export class BaseRepository<T extends BaseModel> {
@@ -54,7 +55,8 @@ export class BaseRepository<T extends BaseModel> {
     const keys = Object.keys(dbData).filter(k => k !== 'id' && k !== 'criado_em' && k !== 'atualizado_em' && dbData[k] !== undefined);
     if (keys.length === 0) return await this.buscarPorId(id);
     const sets = keys.map((k, i) => `${k} = $${i+1}`).join(', '); const values = keys.map(k => dbData[k]); values.push(id);
-    const r = await this.query(`UPDATE ${this.tableName} SET ${sets}, atualizado_em = NOW() WHERE ${this.primaryKey} = $${values.length} RETURNING *`, values).catch(async () => {
+    const r = await this.query(`UPDATE ${this.tableName} SET ${sets}, atualizado_em = NOW() WHERE ${this.primaryKey} = $${values.length} RETURNING *`, values).catch(async (e: any) => {
+      registrarErro('BaseRepository.atualizarGenerico.semAtualizadoEm', e, { tabela: this.tableName, id });
       // Tabelas sem atualizado_em (ex.: algumas de catalogo) — sem mascarar outros erros: so cai aqui se a coluna nao existir.
       return await this.query(`UPDATE ${this.tableName} SET ${sets} WHERE ${this.primaryKey} = $${values.length} RETURNING *`, values);
     });
@@ -72,7 +74,7 @@ export class BaseRepository<T extends BaseModel> {
           const targetTable = (targetModelClass as any).tableName; if (!targetTable) continue;
           const r = await this.query(`SELECT * FROM ${targetTable} WHERE id = $1 LIMIT 1`, [fkValue]);
           if (r.rows?.[0]) (model as any)[rel.property] = new targetModelClass(r.rows[0]);
-        } catch {}
+        } catch (e: any) { registrarErro('BaseRepository.buscarPorIdComRelacoes', e, { tabela: this.tableName, id: (model as any).id }); }
       }
     }
     return model;

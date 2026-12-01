@@ -1,23 +1,68 @@
 apply plugin: "com.android.application"
-apply plugin: "org.jetbrains.kotlin.android"
 apply plugin: "com.facebook.react"
 
 react {
-    autolinkLibrariesWithApp()
+    root = file("../../")
+    jsRootDir = file("../../")
+    bundleAssetName = "index.android.bundle"
+    entryFile = file("../../index.js")
+    hermesFlags = ["-O"]
 }
+
 android {
     namespace = "br.com.uaifrila"
-    compileSdk = 35
+    compileSdk = 36
+
+    ndkVersion = "27.1.12297006"
+
     defaultConfig {
         applicationId = "br.com.uaifrila"
         minSdkVersion = 24
-        targetSdkVersion = 34
+        targetSdkVersion = 36
         versionCode = 1
         versionName = "1.0"
     }
-    signingConfigs { debug { storeFile file('debug.keystore'); storePassword 'android'; keyAlias 'androiddebugkey'; keyPassword 'android' } }
-    buildTypes { debug { signingConfig signingConfigs.debug }; release { signingConfig signingConfigs.debug; minifyEnabled false } }
+
+    signingConfigs {
+        debug {
+            storeFile = file("debug.keystore")
+            storePassword = "android"
+            keyAlias = "androiddebugkey"
+            keyPassword = "android"
+        }
+    }
+
+    buildTypes {
+        debug {
+            signingConfig = signingConfigs.debug
+        }
+        release {
+            signingConfig = signingConfigs.debug
+            minifyEnabled = false
+        }
+    }
+
+    buildFeatures {
+        buildConfig = true
+    }
 }
+
 dependencies {
     implementation("com.facebook.react:react-android")
+    implementation("androidx.appcompat:appcompat:1.7.0")
+
+    if (hermesEnabled.toBoolean()) {
+        implementation("com.facebook.react:hermes-engine")
+    } else {
+        implementation("org.webkit:android-jsc:+")
+    }
+
+    implementation(project(':notifee'))
+    implementation(project(':asyncstorage'))
+    implementation(project(':biometrics'))
+    implementation(project(':imagepicker'))
+    implementation(project(':keychain'))
+    implementation(project(':safeareacontext'))
+    implementation(project(':rnscreens'))
+    implementation(project(':vectoricons'))
 }

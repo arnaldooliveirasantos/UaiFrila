@@ -4,6 +4,7 @@ import { EnderecoModel } from '../models/EnderecoModel';
 import { CidadeRepository } from '../repositories/CidadeRepository';
 import { EstadoRepository } from '../repositories/EstadoRepository';
 import { geocodificarEndereco } from './GeocodificacaoService';
+import { registrarErro } from '../utils/registrarErro';
 // listarBrutosPorUsuario e o metodo usado pelo AuthController.me (linhas cruas snake_case).
 // Os demais metodos sao os mesmos da entrega 2.
 export class EnderecoService extends BaseService {
@@ -37,7 +38,8 @@ export class EnderecoService extends BaseService {
   }
   async buscarCompletoPorId(id: number): Promise<EnderecoModel | null> {
     const idNum = Number(id); if (!idNum || isNaN(idNum)) return null;
-    try { return await this.repo.buscarCompletoPorId(idNum); } catch { return await this.repo.buscarPorId(idNum); }
+    // Sem fallback para buscarPorId: sao consultas diferentes. Erro de banco propaga, logado.
+    try { return await this.repo.buscarCompletoPorId(idNum); } catch (e: any) { registrarErro('EnderecoService.buscarCompletoPorId', e, { id: idNum }); throw e; }
   }
   async buscarPorIdComRelacoes(id: number): Promise<EnderecoModel | null> { return await this.buscarCompletoPorId(id); }
   // Coordenadas: se o front nao mandou lat/lng (CadastroEndereco nunca manda),
@@ -59,13 +61,13 @@ export class EnderecoService extends BaseService {
             cidadeNome = cidade.nome || cidadeNome;
             const estadoId = Number(cidade.estado_id ?? cidade.estadoId);
             if (estadoId && !estadoSigla) {
-              try { const estado: any = await new EstadoRepository().buscarPorId(estadoId); estadoSigla = estado?.sigla || ''; } catch {}
+              try { const estado: any = await new EstadoRepository().buscarPorId(estadoId); estadoSigla = estado?.sigla || ''; } catch (e: any) { registrarErro('EnderecoService.resolverCoordenadas.estado', e, { estadoId }); throw e; }
             }
           }
-        } catch {}
+        } catch (e: any) { registrarErro('EnderecoService.resolverCoordenadas.cidade', e, { cidadeId }); throw e; }
       }
       return await geocodificarEndereco({ logradouro: dados.logradouro, numero: dados.numero, bairro: dados.bairro, cidade: cidadeNome, estado: estadoSigla, cep: dados.cep });
-    } catch { return null; }
+    } catch (e: any) { registrarErro('EnderecoService.resolverCoordenadas', e, { cep: dados.cep }); throw e; }
   }
   async criar(dados: any): Promise<EnderecoModel> {
     const usuarioId = Number(dados.usuarioId || dados.usuario_id); if (!usuarioId || isNaN(usuarioId)) throw new Error('usuario_id obrigatorio');
@@ -74,8 +76,8 @@ export class EnderecoService extends BaseService {
     if (!payload.cidade_id || isNaN(payload.cidade_id)) throw new Error('cidade_id obrigatorio');
     if (!payload.logradouro) throw new Error('logradouro obrigatorio');
     const criado = await this.repo.criarGenerico(payload);
-    if (payload.ativo) { try { await this.repo.desativarOutrosAtivos(usuarioId, (criado as any).id); } catch {} }
-    else { try { const outros = await this.listarPorUsuario(usuarioId); if (outros.length === 1) await this.repo.atualizarGenerico((criado as any).id, { ativo: true }); } catch {} }
+    if (payload.ativo) { try { await this.repo.desativarOutrosAtivos(usuarioId, (criado as any).id); } catch (e: any) { registrarErro('EnderecoService.criar.desativarOutrosAtivos', e, { usuarioId }); throw e; } }
+    else { try { const outros = await this.listarPorUsuario(usuarioId); if (outros.length === 1) await this.repo.atualizarGenerico((criado as any).id, { ativo: true }); } catch (e: any) { registrarErro('EnderecoService.criar.ativarUnico', e, { usuarioId }); throw e; } }
     return criado;
   }
   async criarOuAtualizarPorUsuario(usuarioId: number, end: any): Promise<EnderecoModel> {

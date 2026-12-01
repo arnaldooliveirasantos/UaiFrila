@@ -86,6 +86,12 @@ export default function TelaCadastroVaga(props: any) {
   // busca os 2 na API: turnos em GET /api/vagas/:id/turnos e endereco em
   // GET /api/enderecos/:id. Sem isso, a etapa 3 caia no ativo do usuario e
   // a revisao mostrava "sem endereco".
+  // EDICAO — fonte do endereco SEMPRE a vaga, nunca o endereco ativo do usuario:
+  // 1) endereco_id que veio no objeto do mural (VagaService ja devolve o endereco DA VAGA)
+  // 2) se nao veio, GET /api/enderecos-vaga/vaga/:id -> vinculo ativo -> endereco_id
+  // 3) GET /api/enderecos/:id -> objeto completo do endereco DA VAGA
+  // Se nenhuma fonte resolver, o formulario fica sem endereco e a validacao
+  // trava ('Selecione um endereco') — NAO cai para o ativo do usuario.
   const carregarDadosEdicaoDaApi = async (vagaId: number, enderecoIdMural: number | null) => {
     try {
       const dTurnos: any = await apiFetch(`/api/vagas/${vagaId}/turnos`);
@@ -93,13 +99,22 @@ export default function TelaCadastroVaga(props: any) {
       if (Array.isArray(lista) && lista.length) {
         setTurnos(lista.map((x: any) => ({ data: String(x.data).slice(0, 10), hora_inicio: String(x.hora_inicio).slice(0, 5), hora_fim: String(x.hora_fim).slice(0, 5), valor_servico: Number(x.valor_servico || 0), valor_transporte: Number(x.valor_transporte || 0) })));
       }
-    } catch {}
-    if (enderecoIdMural) {
+    } catch (e: any) { console.warn('[TelaCadastroVaga] Falha ao carregar turnos da vaga', e?.message); }
+    let enderecoId = enderecoIdMural;
+    if (!enderecoId) {
       try {
-        const dEnd: any = await apiFetch(`/api/enderecos/${enderecoIdMural}`);
+        const dVinc: any = await apiFetch(`/api/enderecos-vaga/vaga/${vagaId}`);
+        const vinc = dVinc?.data || dVinc?.enderecos || dVinc?.enderecos_vaga || dVinc || [];
+        const primeiro = Array.isArray(vinc) ? vinc[0] : vinc;
+        enderecoId = Number(primeiro?.endereco_id ?? primeiro?.enderecoId) || null;
+      } catch (e: any) { console.warn('[TelaCadastroVaga] Falha ao carregar vinculo endereco-vaga', e?.message); }
+    }
+    if (enderecoId) {
+      try {
+        const dEnd: any = await apiFetch(`/api/enderecos/${enderecoId}`);
         const end = dEnd?.data || dEnd?.endereco || dEnd || null;
         if (end?.id) setForm((f) => ({ ...f, enderecoId: end.id, enderecoAtivo: end }));
-      } catch {}
+      } catch (e: any) { console.warn('[TelaCadastroVaga] Falha ao carregar endereco da vaga', e?.message); }
     }
   };
   const carregarEnderecoAtivoAutomatico = async () => {

@@ -30,10 +30,11 @@ export class CalculoPagamentoService extends BaseService<any> {
       if (servicoC <= 0) throw new Error('Valor do serviço obrigatório');
       if (transporteC < 0) throw new Error('Valor do transporte inválido');
       const comissaoPct = await this.variavelSvc.buscarNumeroObrigatorio('COMISSAO_PLATAFORMA_PERCENTUAL');
-      const valorMinimo = await this.variavelSvc.buscarNumeroObrigatorio('VALOR_MINIMO_VAGA').catch(() => 75);
+      const valorMinimo = await this.variavelSvc.buscarNumeroObrigatorio('VALOR_MINIMO_VAGA'); // Obrigatorio: sem variavel, erro explicito. Sem fallback para 75.
       const provedor = await this.provedorSvc.buscarAtivo();
-      const taxaPix = Number((provedor as any).taxaPixPercentual ?? (provedor as any).taxa_pix_percentual ?? 1);
-      const taxaCartao = Number((provedor as any).taxaCartaoPercentual ?? (provedor as any).taxa_cartao_percentual ?? 5);
+      const taxaPix = Number((provedor as any).taxaPixPercentual ?? (provedor as any).taxa_pix_percentual);
+      const taxaCartao = Number((provedor as any).taxaCartaoPercentual ?? (provedor as any).taxa_cartao_percentual);
+      if (!Number.isFinite(taxaPix) || !Number.isFinite(taxaCartao)) throw new Error('Provedor ativo sem taxa_pix_percentual / taxa_cartao_percentual');
       const comissaoC = comissaoCentavos(servicoC, transporteC, comissaoPct);
       const baseComComissaoC = servicoC + transporteC + comissaoC;
       const totalPixC = grossUpCentavos(baseComComissaoC, taxaPix);
@@ -82,8 +83,9 @@ export class CalculoPagamentoService extends BaseService<any> {
     const comissaoPct = await this.variavelSvc.buscarNumeroObrigatorio('COMISSAO_PLATAFORMA_PERCENTUAL');
     const provedor = await this.provedorSvc.buscarAtivo();
     const taxa = metodo === 'cartao'
-      ? Number((provedor as any).taxaCartaoPercentual ?? (provedor as any).taxa_cartao_percentual ?? 5)
-      : Number((provedor as any).taxaPixPercentual ?? (provedor as any).taxa_pix_percentual ?? 1);
+      ? Number((provedor as any).taxaCartaoPercentual ?? (provedor as any).taxa_cartao_percentual)
+      : Number((provedor as any).taxaPixPercentual ?? (provedor as any).taxa_pix_percentual);
+    if (!Number.isFinite(taxa)) throw new Error('Provedor ativo sem taxa_pix_percentual / taxa_cartao_percentual');
     const s = reaisParaCentavos(servicoReais), t = reaisParaCentavos(transporteReais);
     return grossUpCentavos(s + t + comissaoCentavos(s, t, comissaoPct), taxa);
   }

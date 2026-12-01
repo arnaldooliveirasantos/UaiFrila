@@ -1,6 +1,7 @@
 import { Request, Response, NextFunction } from 'express';
 import { Pool } from 'pg';
 import { txStorage } from '../config/Transaction';
+import { registrarErro } from '../utils/registrarErro';
 // UMA transacao por chamada a Controller: BEGIN -> handler -> COMMIT | ROLLBACK.
 // GETs tambem passam por aqui (transacao read-only implicita, commit ao fim).
 // Regra: NENHUM controller/service/repository pode chamar pool.connect()/BEGIN/COMMIT/ROLLBACK.
@@ -14,7 +15,7 @@ export function transactionMiddleware(pool: Pool) {
     let finalizado = false;
     const finalizar = async (ok: boolean) => {
       if (finalizado) return; finalizado = true;
-      try { await client.query(ok ? 'COMMIT' : 'ROLLBACK'); } catch {} finally { client.release(); }
+      try { await client.query(ok ? 'COMMIT' : 'ROLLBACK'); } catch (e: any) { registrarErro('TransactionMiddleware.finalizar', e, { ok }); } finally { client.release(); }
     };
     res.on('finish', () => finalizar(res.statusCode < 400));
     res.on('close', () => finalizar(false));

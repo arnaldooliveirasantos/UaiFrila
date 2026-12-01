@@ -8,7 +8,7 @@ import { TelaCodigo } from '../screens/auth/TelaCodigo';
 import { TelaCadastro } from '../screens/auth/TelaCadastro';
 import { TelaBiometria } from '../screens/auth/TelaBiometria';
 import { TabNavigator } from './TabNavigator';
-import { Linking } from 'react-native';
+import { TelaDetalheVaga } from '../screens/app/TelaDetalheVaga';
 const Stack = createNativeStackNavigator();
 const linking = { prefixes: ['uaifrila://', 'https://uaifrila.com.br'], config: { screens: { Codigo: 'validar', Login: 'login', Cadastro: 'cadastro', App: 'app' } } };
 export function RootNavigator() {
@@ -18,7 +18,7 @@ export function RootNavigator() {
     {usuario ? (
       precisaBiometria
         ? <Stack.Screen name='Biometria' component={TelaBiometria} />
-        : <Stack.Screen name='App' component={TabNavigator} />
+        : <><Stack.Screen name='App' component={TabNavigator} /><Stack.Screen name='DetalheVaga' component={TelaDetalheVaga} /></>
     ) : (<>
       <Stack.Screen name='Inicial' component={TelaInicial} />
       <Stack.Screen name='Login' component={TelaLogin} />

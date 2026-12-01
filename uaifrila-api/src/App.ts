@@ -4,6 +4,7 @@ import cors from "cors";
 import { Pool } from "pg";
 import jwt from "jsonwebtoken";
 import { BaseRepository } from "./repositories/BaseRepository";
+import { registrarErro } from "./utils/registrarErro";
 
 import { AuthController } from "./controllers/AuthController";
 import { SolicitarCodigoController } from "./controllers/SolicitarCodigoController";
@@ -88,11 +89,10 @@ export function authMiddleware(req: any, res: any, next: any) {
               .json({ success: false, message: "Usuario nao encontrado" });
           }
         })
-        .catch(() =>
-          res
-            .status(401)
-            .json({ success: false, message: "Falha ao validar usuario" }),
-        );
+        .catch((e: any) => {
+          registrarErro('App.authMiddleware.validarUsuario', e);
+          return res.status(401).json({ success: false, message: "Falha ao validar usuario" });
+        });
       return;
     }
     return res.status(401).json({ success: false, message: "Token invalido" });
@@ -108,7 +108,7 @@ export function optionalAuthMiddleware(req: any, _res: any, next: any) {
       const token = header.replace("Bearer ", "");
       const decoded: any = jwt.verify(token, JWT_SECRET);
       req.usuario = decoded;
-    } catch {}
+    } catch (e: any) { registrarErro('App.optionalAuthMiddleware.tokenInvalido', e); }
   }
   next();
 }
