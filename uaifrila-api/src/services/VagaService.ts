@@ -6,6 +6,7 @@ import { BaseRepository } from '../repositories/BaseRepository';
 import { VariavelSistemaService } from './VariavelSistemaService';
 import { EnderecoVagaService } from './EnderecoVagaService';
 import { ProvedorPagamentoRepository } from '../repositories/ProvedorPagamentoRepository';
+import { registrarErro } from '../utils/registrarErro';
 
 // ATENÇÃO: NÃO use nome 'variavelService' aqui - BaseService antigo tinha 'protected variavelService'
 // Use 'variavelSvc' para não dar TS2415 (private vs protected)
@@ -142,13 +143,13 @@ export class VagaService extends BaseService<VagaModel> {
       // usuarioId NULL (visitante) deixa o ramo do dono inerte: contratante_id = NULL nunca é true.
       const r = await pool.query(`SELECT v.*, f.nome as funcao, sv.chave as status_chave, sv.nome_exibicao as status_nome, sv.cor_hex as status_cor, sv.permite_editar, sv.permite_cancelar, sv.permite_candidatar FROM vagas v LEFT JOIN funcoes f ON f.id = v.funcao_id JOIN status_vaga sv ON sv.id = v.status_vaga_id WHERE ((sv.chave IN ('AGUARDANDO_CANDIDATURA','AGUARDANDO_ACEITE') AND (v.data_inicio IS NULL OR DATE(v.data_inicio) >= CURRENT_DATE)) OR (v.contratante_id = $1 AND sv.chave <> 'CANCELADA')) ORDER BY v.criado_em DESC`, [usuarioId || null]);
       vagas = r.rows;
-    } catch { vagas = await this.listarAbertas(); }
+    } catch (e: any) { this.handleError(e, 'VagaService.listarComFiltroOuMinhas.queryPrincipal'); }
 
     // A distancia NAO e calculada aqui: o front calcula (Haversine) a partir das
     // coordenadas do endereco ativo do usuario e do endereco da vaga.
     const minhasCandidaturas = new Map<number, any>();
     if (pool && usuarioId) {
-      try { const rc = await pool.query(`SELECT * FROM candidaturas WHERE (freela_id=$1 OR usuario_id=$1) AND status IN ('PENDENTE','ACEITA','EM_ANALISE')`, [usuarioId]); rc.rows.forEach((c: any) => minhasCandidaturas.set(Number(c.vaga_id), c)); } catch {}
+      try { const rc = await pool.query(`SELECT * FROM candidaturas WHERE (freela_id=$1 OR usuario_id=$1) AND status IN ('PENDENTE','ACEITA','EM_ANALISE')`, [usuarioId]); rc.rows.forEach((c: any) => minhasCandidaturas.set(Number(c.vaga_id), c)); } catch (e: any) { this.handleError(e, 'VagaService.listarComFiltroOuMinhas.minhasCandidaturas'); }
     }
 
     const result: any[] = [];
@@ -156,7 +157,7 @@ export class VagaService extends BaseService<VagaModel> {
       const calculo = await this.calcular(v);
       let enderecoVaga: any = null;
       if (pool) {
-        try { const re = await pool.query(`SELECT e.*, c.nome as cidade_nome, e2.sigla as cidade_estado FROM enderecos_vaga ev JOIN enderecos e ON e.id=ev.endereco_id LEFT JOIN cidades c ON c.id=e.cidade_id LEFT JOIN estados e2 ON e2.id=c.estado_id WHERE ev.vaga_id=$1 AND ev.ativo=true LIMIT 1`, [v.id]); enderecoVaga = re.rows[0] || null; } catch {}
+        try { const re = await pool.query(`SELECT e.*, c.nome as cidade_nome, e2.sigla as cidade_estado FROM enderecos_vaga ev JOIN enderecos e ON e.id=ev.endereco_id LEFT JOIN cidades c ON c.id=e.cidade_id LEFT JOIN estados e2 ON e2.id=c.estado_id WHERE ev.vaga_id=$1 AND ev.ativo=true LIMIT 1`, [v.id]); enderecoVaga = re.rows[0] || null; } catch (e: any) { this.handleError(e, 'VagaService.listarComFiltroOuMinhas.enderecoVaga'); }
       }
       // Vaga em que o usuario ja se candidatou (PENDENTE/ACEITA/EM_ANALISE) NAO
       // aparece no Mural — ela e acompanhada em Meus Trampos.
@@ -230,7 +231,7 @@ export class VagaService extends BaseService<VagaModel> {
       let offset = comoUTC - partes(comoUTC);
       offset = comoUTC - partes(comoUTC - offset); // 2a passada: acerta o DST
       return new Date(comoUTC - offset);
-    } catch { return new Date(comoUTC); }
+    } catch (e: any) { registrarErro('VagaService.paredeParaUTC', e, { wall, tz }); throw new Error('Fuso horário inválido: ' + tz); }
   }
 
   // Extrai inicio/fim (parede) do payload: front manda data_inicio_local/data_fim_local.
@@ -284,7 +285,7 @@ export class VagaService extends BaseService<VagaModel> {
       await new EnderecoVagaService().vincular(vagaId, enderecoId);
     } catch (e: any) {
       // Sem endereco a vaga nao aparece direito no mural: desfaz a criacao.
-      try { await this.deletar(vagaId); } catch {}
+      try { await this.deletar(vagaId); } catch (e2: any) { registrarErro('VagaService.criar.rollbackVinculoEndereco', e2, { vagaId }); }
       throw new Error('Não foi possível vincular o endereço à vaga: ' + (e.message || 'erro desconhecido'));
     }
     return criada;
@@ -322,10 +323,10 @@ export class VagaService extends BaseService<VagaModel> {
     const enderecoId = Number(dados.endereco_id || dados.enderecoId);
     if (enderecoId && !isNaN(enderecoId)) {
       const evSvc = new EnderecoVagaService();
-      const atuais: any[] = await evSvc.listarPorVaga(id).catch(() => []);
+      const atuais: any[] = await evSvc.listarPorVaga(id); // Sem fallback para []: se falhar, a troca de endereco aborta em vez de vincular duplicado.
       const jaVinculado = atuais.some((v: any) => Number(v.endereco_id ?? v.enderecoId) === enderecoId);
       if (!jaVinculado) {
-        for (const v of atuais) { try { await evSvc.desvincular(id, Number(v.endereco_id ?? v.enderecoId)); } catch {} }
+        for (const v of atuais) { try { await evSvc.desvincular(id, Number(v.endereco_id ?? v.enderecoId)); } catch (e: any) { this.handleError(e, 'VagaService.atualizar.desvincularEnderecoAntigo'); } }
         await evSvc.vincular(id, enderecoId);
       }
     }
@@ -340,6 +341,6 @@ export class VagaService extends BaseService<VagaModel> {
       const fmt = new Intl.DateTimeFormat('en-CA', { timeZone: tz || 'America/Sao_Paulo', year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' });
       const p: any = {}; for (const x of fmt.formatToParts(d)) if (x.type !== 'literal') p[x.type] = x.value;
       return `${p.year}-${p.month}-${p.day}T${p.hour}:${p.minute}`;
-    } catch { return ''; }
+    } catch (e: any) { registrarErro('VagaService.isoParaParede', e, { iso, tz }); throw new Error('Não foi possível converter a data da vaga para o seu fuso'); }
   }
 }

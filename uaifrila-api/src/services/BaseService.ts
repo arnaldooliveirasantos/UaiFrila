@@ -82,7 +82,7 @@ export abstract class BaseService<T extends BaseModel = any> {
   }
 
   async buscarPorIdOuNull(id: number): Promise<T | null> {
-    try { return await this.getRepo().buscarPorId(id); } catch { return null; }
+    try { return await this.getRepo().buscarPorId(id); } catch (e: any) { registrarErro(`${this.constructor.name}.buscarPorIdOuNull`, e, { id }); throw e; } // Erro de banco NAO vira null: null e so 'nao encontrado' (que o repo ja devolve).
   }
 
   // Assinatura compatível: criar(dados, usuarioId?) - segundo arg opcional

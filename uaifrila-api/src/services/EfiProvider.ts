@@ -17,7 +17,7 @@ export class EfiProvider implements ProvedorPagamento {
   private async token(clientId: string, clientSecret: string, config: any): Promise<string> {
     const agent = this.agente(config);
     const res = await fetch(`${BASE}/oauth/token`, { method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: `Basic ${Buffer.from(`${clientId}:${clientSecret}`).toString('base64')}` }, body: JSON.stringify({ grant_type: 'client_credentials' }) });
-    const j: any = await res.json().catch(() => ({}));
+    let j: any; try { j = await res.json(); } catch (e: any) { throw new Error(`Efí OAuth: resposta sem JSON válido (HTTP ${res.status})`); }
     if (!res.ok) throw new Error(`Efí OAuth ${res.status}: ${j?.error_description || j?.error || 'falha de autenticação'}`);
     return String(j.access_token);
   }

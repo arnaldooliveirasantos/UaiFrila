@@ -8,6 +8,7 @@ import { NotificacaoService } from './NotificacaoService';
 import { MercadoPagoProvider } from './MercadoPagoProvider';
 import { EfiProvider } from './EfiProvider';
 import { descriptografar } from '../utils/Criptografia';
+import { registrarErro } from '../utils/registrarErro';
 // Pagamento: gatilho = aceitação da candidatura. Contratante paga até o fim do prazo de
 // aceitação (prazo_resposta_ate da candidatura, ou data_inicio da vaga, ou 24h).
 // Notificação 60 min antes de expirar (worker). Status da cobrança vem SEMPRE do provedor
@@ -144,8 +145,8 @@ export class PagamentoService extends BaseService<any> {
         const ex = await pool.query(`SELECT id FROM transacoes WHERE pagamento_id = $1 LIMIT 1`, [pagamento.id]);
         if (!ex.rows[0]) await pool.query(`INSERT INTO transacoes (codigo, pagamento_id, vaga_id, freela_id, contratante_id, valor_base, valor_total_contratante, valor_liquido_freela, status, metodo_pagamento, observacoes, expira_em, data_pagamento, criado_em) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,'EM_ESCROW',$9,$10,$11,NOW(),NOW())`, [`PG-${pagamento.id}`, pagamento.id, pagamento.vaga_id, pagamento.freela_id, pagamento.contratante_id, pagamento.valor_servico_centavos / 100 + pagamento.valor_transporte_centavos / 100, pagamento.total_centavos / 100, (pagamento.valor_servico_centavos + pagamento.valor_transporte_centavos) / 100, pagamento.metodo, `Escrow — pagamento #${pagamento.id} — candidatura #${pagamento.candidatura_id}`, pagamento.expira_em]);
         else await pool.query(`UPDATE transacoes SET status = 'EM_ESCROW', data_pagamento = NOW() WHERE pagamento_id = $1`, [pagamento.id]);
-      } catch (e: any) { console.error('[PagamentoService] Espelho transacao falhou:', e.message); }
-      try { await this.notificacaoSvc.criarNotificacao({ usuario_id: pagamento.contratante_id, tipo: 'PAGAMENTO_CONFIRMADO', titulo: `Pagamento confirmado — Vaga #${pagamento.vaga_id}`, mensagem: 'Pagamento confirmado. O valor está em escrow até os turnos serem confirmados.', referencia_tipo: 'PAGAMENTO', referencia_id: pagamento.id }); } catch {}
+      } catch (e: any) { registrarErro('PagamentoService.sincronizarPeloProvedor.espelhoTransacao', e, { pagamentoId: pagamento.id }); }
+      try { await this.notificacaoSvc.criarNotificacao({ usuario_id: pagamento.contratante_id, tipo: 'PAGAMENTO_CONFIRMADO', titulo: `Pagamento confirmado — Vaga #${pagamento.vaga_id}`, mensagem: 'Pagamento confirmado. O valor está em escrow até os turnos serem confirmados.', referencia_tipo: 'PAGAMENTO', referencia_id: pagamento.id }); } catch (e: any) { registrarErro('PagamentoService.sincronizarPeloProvedor.notificacao', e, { pagamentoId: pagamento.id }); }
       return atualizado;
     }
     if (['rejected', 'cancelled', 'canceled', 'failed', 'expired', 'cancelada'].includes(statusProv)) {
@@ -179,13 +180,13 @@ export class PagamentoService extends BaseService<any> {
       await this.provedorImpl(String(provedor.provedor)).reembolsar(String(pagamento.provedor_pagamento_id), valorReembolsoC, seg as any);
       const novoStatus = valorReembolsoC >= Number(pagamento.total_centavos) ? 'REEMBOLSADO' : 'EM_ESCROW';
       const atualizado = await this.repo.atualizarGenerico(pagamentoId, { status: novoStatus, reembolsado_em: new Date(), erro: `Reembolso ${valorReembolsoC >= Number(pagamento.total_centavos) ? 'total' : 'parcial'}: ${motivo || ''}` });
-      try { await pool.query(`UPDATE transacoes SET status = $1 WHERE pagamento_id = $2`, [novoStatus, pagamentoId]); } catch {}
-      try { await this.notificacaoSvc.criarNotificacao({ usuario_id: pagamento.freela_id, tipo: 'PAGAMENTO_REEMBOLSADO', titulo: `Reembolso — Vaga #${pagamento.vaga_id}`, mensagem: `O contratante cancelou. Reembolso ${valorReembolsoC >= Number(pagamento.total_centavos) ? 'total' : 'parcial'} de R$ ${(valorReembolsoC / 100).toFixed(2).replace('.', ',')}.`, referencia_tipo: 'PAGAMENTO', referencia_id: pagamentoId }); } catch {}
+      try { await pool.query(`UPDATE transacoes SET status = $1 WHERE pagamento_id = $2`, [novoStatus, pagamentoId]); } catch (e: any) { registrarErro('PagamentoService.reembolsar.espelhoTransacao', e, { pagamentoId }); }
+      try { await this.notificacaoSvc.criarNotificacao({ usuario_id: pagamento.freela_id, tipo: 'PAGAMENTO_REEMBOLSADO', titulo: `Reembolso — Vaga #${pagamento.vaga_id}`, mensagem: `O contratante cancelou. Reembolso ${valorReembolsoC >= Number(pagamento.total_centavos) ? 'total' : 'parcial'} de R$ ${(valorReembolsoC / 100).toFixed(2).replace('.', ',')}.`, referencia_tipo: 'PAGAMENTO', referencia_id: pagamentoId }); } catch (e: any) { registrarErro('PagamentoService.reembolsar.notificacao', e, { pagamentoId }); }
       return { ...atualizado, valor_reembolsado: valorReembolsoC / 100 };
     } catch (e: any) { this.handleError(e, 'PagamentoService.reembolsar'); }
   }
   async processarJobs(): Promise<{ notificacoes: number; sincronizados: number }> {
-    const minutos = await this.variavelSvc.buscarNumeroObrigatorio('NOTIFICACAO_PAGAMENTO_ANTECEDENCIA_MINUTOS').catch(() => 60);
+    const minutos = await this.variavelSvc.buscarNumeroObrigatorio('NOTIFICACAO_PAGAMENTO_ANTECEDENCIA_MINUTOS'); // Obrigatorio, sem fallback para 60.
     let notificacoes = 0, sincronizados = 0;
     try {
       const pendentes = await this.repo.listarPendentesNotificacao(Number(minutos));
@@ -194,21 +195,21 @@ export class PagamentoService extends BaseService<any> {
           await this.notificacaoSvc.criarNotificacao({ usuario_id: (p as any).contratanteId ?? (p as any).contratante_id, tipo: 'PAGAMENTO_EXPIRANDO', titulo: `Pagamento expira em breve — Vaga #${(p as any).vagaId ?? (p as any).vaga_id}`, mensagem: 'Faltam 60 minutos ou menos para o prazo de pagamento. Pague para garantir o trampo.', referencia_tipo: 'PAGAMENTO', referencia_id: Number((p as any).id) });
           await this.repo.atualizarGenerico(Number((p as any).id), { notificacao_60min_enviada: true });
           notificacoes++;
-        } catch (e: any) { console.error('[PagamentoJob] notificação falhou:', e.message); }
+        } catch (e: any) { registrarErro('PagamentoService.processarJobs.notificacao', e); }
       }
-    } catch (e: any) { console.error('[PagamentoJob] notificações falharam:', e.message); }
+    } catch (e: any) { registrarErro('PagamentoService.processarJobs.listarPendentes', e); }
     try {
       const aguardando = await this.repo.listarAguardando();
       for (const p of aguardando) {
         const idProv = (p as any).provedorPagamentoId ?? (p as any).provedor_pagamento_id;
         if (!idProv) continue;
-        try { await this.sincronizarPeloProvedor(String(idProv)); sincronizados++; } catch (e: any) { console.error('[PagamentoJob] sincronizar falhou:', e.message); }
+        try { await this.sincronizarPeloProvedor(String(idProv)); sincronizados++; } catch (e: any) { registrarErro('PagamentoService.processarJobs.sincronizar', e); }
       }
-    } catch (e: any) { console.error('[PagamentoJob] polling falhou:', e.message); }
+    } catch (e: any) { registrarErro('PagamentoService.processarJobs.listarAguardando', e); }
     try {
       const pool = BaseRepository.getPool() as any;
       await pool.query(`UPDATE pagamentos SET status = 'EXPIRADO', atualizado_em = NOW() WHERE status = 'AGUARDANDO_PAGAMENTO' AND expira_em < NOW()`);
-    } catch (e: any) { console.error('[PagamentoJob] expirar falhou:', e.message); }
+    } catch (e: any) { registrarErro('PagamentoService.processarJobs.expirar', e); }
     return { notificacoes, sincronizados };
   }
 }

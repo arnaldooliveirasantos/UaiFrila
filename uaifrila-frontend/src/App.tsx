@@ -6,7 +6,7 @@ import ValidacaoCodigo from './components/ValidacaoCodigo';
 import CancelarCadastro from './components/CancelarCadastro';
 import PainelMural from './components/PainelMural';
 import PainelMeusTrampos from './components/PainelMeusTrampos';
-import TelaCadastroVaga from './components/TelaCadastroVaga';
+import TelaCadastroVaga from './components/vaga/TelaCadastroVaga'; // Unico orquestrador — components/TelaCadastroVaga.tsx foi removido (duplicata).
 import CadastroUnificado from './components/CadastroUnificado';
 import PerfilUsuario from './components/PerfilUsuario';
 import MinhasFuncoes from './components/MinhasFuncoes';

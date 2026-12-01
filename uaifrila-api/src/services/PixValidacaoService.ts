@@ -10,6 +10,7 @@ import { MercadoPagoProvider } from './MercadoPagoProvider';
 import { EfiProvider } from './EfiProvider';
 import { descriptografar } from '../utils/Criptografia';
 import { normalizarTexto } from '../utils/Dinheiro';
+import { registrarErro } from '../utils/registrarErro';
 // Validação de chave Pix. Regras:
 // - Formato sempre: CPF/CNPJ com dígito verificador, e-mail, telefone DDD válido, aleatória.
 // - Existência: consulta o provedor ATIVO. Efí consulta de verdade; Mercado Pago não expõe
@@ -73,12 +74,13 @@ export class PixValidacaoService extends BaseService<any> {
       const r = await impl.validarChavePix(chave, seg);
       return { existe: r.existe, verificavel: r.verificavel };
     } catch (e: any) {
-      console.error('[PixValidacao] provedor indisponível:', e.message);
+      // Provedor indisponivel: NAO bloqueia o salvamento, mas NAO e silencioso — loga. O chamador trata verificavel=false como 'nao foi possivel verificar'.
+      registrarErro('PixValidacaoService.verificarExistencia.provedorIndisponivel', e, { chave });
       return { existe: null, verificavel: false };
     }
   }
   async iniciarValidacao(usuario: any, dados: any): Promise<any> {
-    const minutos = await this.variavelSvc.buscarNumeroObrigatorio('PIX_VALIDACAO_EMAIL_MINUTOS').catch(() => 30);
+    const minutos = await this.variavelSvc.buscarNumeroObrigatorio('PIX_VALIDACAO_EMAIL_MINUTOS'); // Obrigatorio, sem fallback para 30.
     const token = String(Math.floor(100000 + Math.random() * 900000));
     const salvo = await this.repo.criarGenerico({
       usuario_id: usuario.id, tipo_chave: String(dados.tipo_chave || dados.tipoChave).toUpperCase(),

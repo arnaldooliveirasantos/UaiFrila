@@ -2,6 +2,7 @@
 import { TrampoRepository } from '../repositories/TrampoRepository';
 import { TrampoModel } from '../models/TrampoModel';
 import { BaseService } from './BaseService';
+import { registrarErro } from '../utils/registrarErro';
 
 export class TrampoService extends BaseService<TrampoModel> {
   protected repository: TrampoRepository;
@@ -89,7 +90,7 @@ export class TrampoService extends BaseService<TrampoModel> {
     try {
       const { NotificacaoService } = await import('./NotificacaoService');
       await new NotificacaoService().criarNotificacao({ usuario_id: outroId, tipo: 'PRESENCA_CONFIRMADA', titulo: `Presença confirmada - Vaga #${trampo.vaga_id}`, mensagem: `Presença confirmada para "${trampo.titulo}".`, referencia_tipo: 'TRAMPO', referencia_id: id });
-    } catch {}
+    } catch (e: any) { registrarErro('TrampoService.confirmarPresenca.notificacao', e, { trampoId: id }); }
     return { ...r.rows[0], ja_confirmada: false };
   }
 

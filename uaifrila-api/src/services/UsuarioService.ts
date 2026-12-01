@@ -3,6 +3,7 @@ import { UsuarioRepository } from '../repositories/UsuarioRepository';
 import { UsuarioModel } from '../models/UsuarioModel';
 import { TipoUsuarioRepository } from '../repositories/TipoUsuarioRepository';
 import { StatusUsuarioRepository } from '../repositories/StatusUsuarioRepository';
+import { registrarErro } from '../utils/registrarErro';
 // SEM pool.query: tudo passa pelo repository (que usa a transacao do middleware).
 // SEM JOIN com tu.nome / su.nome (essas colunas nao existem).
 export class UsuarioService extends BaseService<UsuarioModel> {
@@ -23,10 +24,10 @@ export class UsuarioService extends BaseService<UsuarioModel> {
     if (!row) return null;
     try {
       if (row.tipo_usuario_id) { const t: any = await this.tipoRepo.buscarPorId(row.tipo_usuario_id); if (t) { row.tipo_chave = t.chave; row.tipo_descricao = t.descricao; row.nivel_permissao = t.nivel_permissao ?? t.nivelPermissao; } }
-    } catch {}
+    } catch (e: any) { registrarErro('UsuarioService.buscarPorIdComRelacoes.tipo', e, { id }); }
     try {
       if (row.status_usuario_id) { const s: any = await this.statusRepo.buscarPorId(row.status_usuario_id); if (s) { row.status_chave = s.chave; row.status_descricao = s.descricao; } }
-    } catch {}
+    } catch (e: any) { registrarErro('UsuarioService.buscarPorIdComRelacoes.status', e, { id }); }
     row.toRaw = () => row;
     row.toPublic = () => { const { senha_hash, senhaHash, ...rest } = row; return rest; };
     return row;
