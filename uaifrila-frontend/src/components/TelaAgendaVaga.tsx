@@ -70,7 +70,7 @@ export default function TelaAgendaVaga({ turnosIniciais = [], onConfirmar, onCan
   const aplicarTransporteTodos = () => { const v = Number(valorTransporteTodos.replace(',', '.')); if (v < 0 || isNaN(v)) { setErro('Informe um transporte válido para aplicar a todos.'); return; } setErro(''); setPorDia((p) => { const n: Record<string, Turno[]> = {}; for (const d of Object.keys(p)) n[d] = p[d].map((x) => ({ ...x, valor_transporte: v })); return n; }); };
   const aplicarValorTodos = () => { const v = Number(valorTodos.replace(',', '.')); if (!v || v < 0) { setErro('Informe um valor válido para aplicar a todos.'); return; } setErro(''); setPorDia((p) => { const n: Record<string, Turno[]> = {}; for (const d of Object.keys(p)) n[d] = p[d].map((t) => ({ ...t, valor_servico: v })); return n; }); };
   const confirmar = async () => {
-    if (!dias.length) { setErro('Selecione pelo menos um dia.'); return; }
+    if (!dias.length || totalTurnos === 0) { setErro('Pelo menos 1 turno e obrigatorio: selecione um dia e adicione um periodo com valor.'); return; }
     const vazios = dias.filter((d) => !(porDia[d] || []).length);
     if (vazios.length) { setErro(`Falta período em: ${vazios.map(fmtData).join(', ')}`); return; }
     const todos: Turno[] = dias.flatMap((d) => porDia[d]).sort((a, b) => (a.data < b.data ? -1 : a.data > b.data ? 1 : paraMin(a.hora_inicio) - paraMin(b.hora_inicio)));
@@ -100,6 +100,7 @@ export default function TelaAgendaVaga({ turnosIniciais = [], onConfirmar, onCan
   return (
     <div className={styles.pageContainer}>
       <h1 className={styles.typography.h1}>Dias e horários da vaga</h1>
+      <p className={styles.typography.body + ' mt-2 font-black'}>Obrigatório: pelo menos 1 turno (dia + horário + valor). Sem turno, a vaga não publica.</p>
       <p className={styles.typography.body + ' mt-2'}>Toque nos dias no calendário, depois escolha os períodos. O turno que passa da meia-noite conta no dia em que começa.</p>
       {erro && <div className={styles.errorBox + ' mt-4'}>{erro}</div>}
       <div className="flex flex-wrap gap-2 mt-4">
@@ -122,7 +123,7 @@ export default function TelaAgendaVaga({ turnosIniciais = [], onConfirmar, onCan
       <div className={styles.card + ' mt-4'}>
         <p className={styles.typography.h3}>Período para todos os dias selecionados</p>
         <p className={styles.typography.caption + ' mt-1'}>Um toque adiciona o período em todos os dias. Depois ajuste cada dia abaixo, se precisar.</p>
-        <div className="flex flex-wrap gap-2 mt-3">{PRESETS.map((p) => <button key={p.nome} onClick={() => adicionarParaTodos(p.inicio, p.fim, Number(novoValor) || 0, Number(novoTransporte.replace(',', '.')) || 0)} className={styles.badge('warning')}>{p.nome} {p.inicio}–{p.fim}</button>)}</div>
+        <div className="flex flex-wrap gap-2 mt-3">{PRESETS.map((p) => <button key={p.nome} onClick={() => adicionarParaTodos(p.inicio, p.fim, Number(String(novoValor).replace(',', '.')) || 0, Number(novoTransporte.replace(',', '.')) || 0)} className={styles.badge('warning')}>{p.nome} {p.inicio}–{p.fim}</button>)}</div>
         <div className="flex flex-wrap items-end gap-2 mt-3">
           <div><label className={styles.label}>Início</label><input type="time" value={novoInicio} onChange={(e) => setNovoInicio(e.target.value)} className={styles.input} /></div>
           <div><label className={styles.label}>Fim</label><input type="time" value={novoFim} onChange={(e) => setNovoFim(e.target.value)} className={styles.input} /></div>
@@ -151,7 +152,7 @@ export default function TelaAgendaVaga({ turnosIniciais = [], onConfirmar, onCan
               <input inputMode="decimal" value={String(t.valor_transporte ?? 0)} onChange={(e) => alterarTransporte(d, idx, Number(e.target.value.replace(',', '.')) || 0)} className={styles.input + ' w-28'} />
               <button onClick={() => removerTurno(d, idx)} className={styles.buttonGhost}>✕</button>
             </div>))}
-          <div className="flex flex-wrap gap-2 mt-3">{PRESETS.map((p) => <button key={p.nome} onClick={() => adicionarNoDia(d, p.inicio, p.fim, Number(novoValor) || 0, Number(novoTransporte.replace(',', '.')) || 0)} className={styles.badge('default')}>+ {p.nome}</button>)}</div>
+          <div className="flex flex-wrap gap-2 mt-3">{PRESETS.map((p) => <button key={p.nome} onClick={() => adicionarNoDia(d, p.inicio, p.fim, Number(String(novoValor).replace(',', '.')) || 0, Number(novoTransporte.replace(',', '.')) || 0)} className={styles.badge('default')}>+ {p.nome}</button>)}</div>
           <div className="flex flex-wrap items-end gap-2 mt-3">
             <div><label className={styles.label}>Início deste dia</label><input type="time" value={draftDia(d).inicio} onChange={(e) => setDraftDia(d, { inicio: e.target.value })} className={styles.input} /></div>
             <div><label className={styles.label}>Fim deste dia</label><input type="time" value={draftDia(d).fim} onChange={(e) => setDraftDia(d, { fim: e.target.value })} className={styles.input} /></div>
@@ -167,6 +168,6 @@ export default function TelaAgendaVaga({ turnosIniciais = [], onConfirmar, onCan
         <p className={styles.typography.body + ' font-black'}>Valor total do serviço: R$ {totalValor.toLocaleString('pt-BR', { minimumFractionDigits: 2 })}</p>
         <p className={styles.typography.caption + ' mt-1'}>A candidatura vale para todos os dias. O valor por turno só é usado no acerto se houver imprevisto e o freela não puder continuar.</p>
       </div>
-      <WizardNavegacao etapas={ETAPAS_AGENDA} etapa={ETAPA_AGENDA} onVoltar={onCancelar} onAvancar={confirmar} onFinalizar={confirmar} avancarLabel="Continuar →" finalizarLabel="Continuar →" carregando={false} podeFinalizar={dias.length > 0} />
+      <WizardNavegacao etapas={ETAPAS_AGENDA} etapa={ETAPA_AGENDA} onVoltar={onCancelar} onAvancar={confirmar} onFinalizar={confirmar} avancarLabel="Continuar →" finalizarLabel="Continuar →" carregando={false} podeFinalizar={totalTurnos > 0} />
     </div>);
 }

@@ -5,6 +5,7 @@ import { VagaModel } from '../models/VagaModel';
 import { BaseRepository } from '../repositories/BaseRepository';
 import { VariavelSistemaService } from './VariavelSistemaService';
 import { EnderecoVagaService } from './EnderecoVagaService';
+import { VagaTurnoService } from './VagaTurnoService';
 import { ProvedorPagamentoRepository } from '../repositories/ProvedorPagamentoRepository';
 import { registrarErro } from '../utils/registrarErro';
 
@@ -288,6 +289,16 @@ export class VagaService extends BaseService<VagaModel> {
       try { await this.deletar(vagaId); } catch (e2: any) { registrarErro('VagaService.criar.rollbackVinculoEndereco', e2, { vagaId }); }
       throw new Error('Não foi possível vincular o endereço à vaga: ' + (e.message || 'erro desconhecido'));
     }
+    // TURNOS — era aqui que se perdiam: o criar() ignorava dados.turnos e
+    // ninguem salvava na tabela vaga_turnos, por isso o Mural so mostrava
+    // a data de inicio. OBRIGATORIO: pelo menos 1 turno.
+    // A transacao e por request (TransactionMiddleware): se salvar os turnos
+    // falhar, o erro faz a resposta >= 400 e a transacao inteira (vaga +
+    // endereco + turnos) da ROLLBACK — nunca fica vaga "sucesso" sem turno.
+    if (!Array.isArray(dados.turnos) || !dados.turnos.length) {
+      throw new Error('Pelo menos 1 turno é obrigatório: informe dia, período e valor');
+    }
+    await new VagaTurnoService().substituirAgenda(vagaId, contratanteId, dados.turnos);
     return criada;
   }
 
@@ -318,6 +329,19 @@ export class VagaService extends BaseService<VagaModel> {
       patch.data_inicio = dataInicio; patch.data_fim = dataFim;
       patch.valor_hora = Number(calculo.valor_hora_bruto || 0);
       patch.total_freela = Number(calculo.freela_recebe_liquido || 0);
+    }
+    // TURNOS — o atualizar() tambem ignorava dados.turnos. Se o payload
+    // trouxer turnos, eles SUBSTITUEM a agenda inteira (mesma regra do criar).
+    // Sem turnos no payload, a agenda antiga e mantida (ex: fechar/cancelar).
+    // Com turnos vazios, rejeita: turno e obrigatorio, nunca apaga a agenda
+    // deixando a vaga sem turno.
+    if (dados.turnos !== undefined) {
+      if (!Array.isArray(dados.turnos) || !dados.turnos.length) {
+        throw new Error('Pelo menos 1 turno é obrigatório: informe dia, período e valor');
+      }
+      const donoId = Number((existente as any).contratante_id ?? (existente as any).contratanteId);
+      if (!donoId || isNaN(donoId)) throw new Error('Contratante da vaga não encontrado');
+      await new VagaTurnoService().substituirAgenda(id, donoId, dados.turnos);
     }
     const atualizada: any = await this.getRepo().atualizarGenerico(id, patch);
     const enderecoId = Number(dados.endereco_id || dados.enderecoId);

@@ -22,9 +22,9 @@ export class VagaTurnoService extends BaseService<VagaTurnoModel> {
       const atravessa = this.paraMin(hf) <= this.paraMin(hi);
       const duracao = atravessa ? (1440 - this.paraMin(hi) + this.paraMin(hf)) : (this.paraMin(hf) - this.paraMin(hi));
       if (duracao < 30 || duracao > 1440) continue;
-      const valor = Number(tu.valor_servico ?? tu.valorServico ?? tu.valor ?? 0) || 0;
+      const valor = Number(String(tu.valor_servico ?? tu.valorServico ?? tu.valor ?? 0).replace(',', '.')) || 0;
       if (valor < 0) continue;
-      const transporte = Number(tu.valor_transporte ?? tu.valorTransporte ?? 0) || 0;
+      const transporte = Number(String(tu.valor_transporte ?? tu.valorTransporte ?? 0).replace(',', '.')) || 0;
       if (transporte < 0) continue;
       out.push({ data, hora_inicio: hi, hora_fim: hf, atravessa_meia_noite: atravessa, duracao_minutos: duracao, valor_servico: valor, valor_transporte: transporte });
     }

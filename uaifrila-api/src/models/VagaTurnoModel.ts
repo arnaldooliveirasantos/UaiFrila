@@ -11,12 +11,17 @@ export class VagaTurnoModel extends BaseModel {
   @Column({ name: "data", type: "date" }) data!: string;
   @Column({ name: "hora_inicio", type: "time" }) horaInicio!: string;
   @Column({ name: "hora_fim", type: "time" }) horaFim!: string;
-  @Column({ name: "atravessa_meia_noite", type: "boolean" }) atravessaMeiaNoite: boolean = false;
+  @Column({ name: "atravessa_meia_noite", type: "boolean" })
+  atravessaMeiaNoite: boolean = false;
   @Column({ name: "duracao_minutos", type: "int" }) duracaoMinutos!: number;
   @Column({ name: "valor_servico" }) valorServico: number = 0;
   @Column({ name: "valor_transporte" }) valorTransporte: number = 0;
   @Column({ name: "ordem", type: "int" }) ordem: number = 1;
   @Column({ name: "status" }) status: string = "AGENDADO";
   @Column({ name: "criado_em", type: "timestamp" }) criadoEm?: Date;
-  constructor(data?: any) { super(); this.fill(data); }
+
+  constructor(data?: any) {
+    super();
+    this.fill(data);
+  }
 }

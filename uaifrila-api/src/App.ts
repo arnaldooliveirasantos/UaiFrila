@@ -372,6 +372,19 @@ export class App {
       (req, res) => vagaCtrl.listar(req, res),
     );
 
+    // GET turnos da vaga e PUBLICO (igual a /vagas/abertas): o Mural e publico
+    // e precisa ler os turnos sem token. ANTES ficava DEPOIS do use('/api',
+    // authMiddleware) -> visitante sem token caia em 401 e o Mural mostrava
+    // so a data de inicio. PUT/POST/DELETE de turnos continuam protegidos abaixo.
+    this.expressApp.get(
+      "/api/vagas/:vagaId/turnos",
+      (req, res) => vagaTurnoCtrl.listarPorVaga(req, res),
+    );
+    this.expressApp.get(
+      "/api/vagas/:vagaId/turnos/resumo",
+      (req, res) => vagaTurnoCtrl.resumo(req, res),
+    );
+
     // GET /api/tipos-usuario é PÚBLICO (tem que ficar ANTES do authMiddleware).
     // ANTES: só existia na linha 233, DEPOIS do `use('/api', authMiddleware)`.
     // O front chama com apiGetPublic (SEM token) via useTiposUsuario() no Perfil / Cadastro.
@@ -508,13 +521,8 @@ export class App {
       vagaCtrl.criar(req, res),
     );
     this.expressApp.post("/api/vagas", (req, res) => vagaCtrl.criar(req, res));
-    // Turnos da vaga (agenda: dias + periodos + valor por turno)
-    this.expressApp.get("/api/vagas/:vagaId/turnos", (req, res) =>
-      vagaTurnoCtrl.listarPorVaga(req, res),
-    );
-    this.expressApp.get("/api/vagas/:vagaId/turnos/resumo", (req, res) =>
-      vagaTurnoCtrl.resumo(req, res),
-    );
+    // Turnos da vaga — escrita PROTEGIDA (GETs publicos estao acima,
+    // antes do authMiddleware). So o dono da vaga altera a agenda.
     this.expressApp.put("/api/vagas/:vagaId/turnos", (req, res) =>
       vagaTurnoCtrl.substituirAgenda(req, res),
     );

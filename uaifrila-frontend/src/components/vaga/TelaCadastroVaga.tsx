@@ -182,7 +182,7 @@ export default function TelaCadastroVaga(props: any) {
               dataLimiteCandidatura: vagaLocal.data_limite_candidatura ? (() => { const d = new Date(vagaLocal.data_limite_candidatura); const p = (n: number) => String(n).padStart(2, '0'); return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}T${p(d.getHours())}:${p(d.getMinutes())}`; })() : '',
             }));
             if (Array.isArray(vagaLocal.turnos) && vagaLocal.turnos.length) {
-              setTurnos(vagaLocal.turnos.map((x: any) => ({ data: String(x.data).slice(0, 10), hora_inicio: String(x.hora_inicio).slice(0, 5), hora_fim: String(x.hora_fim).slice(0, 5), valor_servico: Number(x.valor_servico || 0) })));
+              setTurnos(vagaLocal.turnos.map((x: any) => ({ data: String(x.data).slice(0, 10), hora_inicio: String(x.hora_inicio).slice(0, 5), hora_fim: String(x.hora_fim).slice(0, 5), valor_servico: Number(x.valor_servico || 0), valor_transporte: Number(x.valor_transporte || 0) })));
             } else if (vagaLocal.data_inicio && vagaLocal.data_fim) {
               setTurnos([{ data: inicioLocal.slice(0, 10), hora_inicio: inicioLocal.slice(11, 16), hora_fim: fimLocal.slice(11, 16), valor_servico: valorServ }]);
             }
@@ -200,7 +200,7 @@ export default function TelaCadastroVaga(props: any) {
     if (!form.funcaoId) return 'Selecione a funcao';
     if (!form.titulo || form.titulo.trim().length < 5) return 'Titulo minimo 5 caracteres';
     if (!form.descricao || form.descricao.trim().length < 10) return 'Descricao minima 10 caracteres';
-    if (!turnos.length) return 'Defina os dias e turnos da vaga';
+    if (!turnos.length) return 'Pelo menos 1 turno e obrigatorio: adicione dia, horario e valor antes de publicar';
     if (!isEditando && inicioWall) { const agora = new Date(); agora.setMinutes(agora.getMinutes() + antecedenciaMinutos); if (new Date(inicioWall) < agora) return `Entrada deve ser > agora + ${antecedenciaMinutos}min`; }
     if (calculoBackend && !calculoBackend.valor_minimo_valido) return calculoBackend.mensagem_validacao || `Valor mínimo R$ ${taxas.valor_minimo_vaga.toFixed(2)}`;
     if (!Number(form.quantidadeVagas) || Number(form.quantidadeVagas) < 1 || Number(form.quantidadeVagas) > 20) return 'Quantidade de vagas deve ser entre 1 e 20';
@@ -224,7 +224,7 @@ export default function TelaCadastroVaga(props: any) {
       return null;
     }
     if (n === 1) {
-      if (!turnos.length) return 'Defina os dias e turnos da vaga';
+      if (!turnos.length) return 'Pelo menos 1 turno e obrigatorio: adicione dia, horario e valor antes de continuar';
       if (turnos.some((x: any) => !(Number(x.valor_servico) > 0))) return 'Todo turno precisa de valor do serviço maior que R$ 0';
       if (turnos.some((x: any) => !x.data || !x.hora_inicio || !x.hora_fim)) return 'Todo turno precisa de data, início e fim';
       if (!isEditando && inicioWall) { const agora = new Date(); agora.setMinutes(agora.getMinutes() + antecedenciaMinutos); if (new Date(inicioWall) < agora) return `Entrada deve ser > agora + ${antecedenciaMinutos}min`; }
@@ -232,6 +232,7 @@ export default function TelaCadastroVaga(props: any) {
       return null;
     }
     if (n === 2) {
+      if (!turnos.length) return 'Pelo menos 1 turno e obrigatorio: volte para "Dias e turnos" e adicione um turno';
       if (!form.enderecoId) return 'Selecione um endereço ativo - cadastre um endereço em Perfil se não tiver';
       if (valorTotalTurnos <= 0) return 'Valor do serviço deve ser maior que R$ 0 - volte e defina os dias e turnos';
       if (calculoBackend && !calculoBackend.valor_minimo_valido) return calculoBackend.mensagem_validacao || `Valor mínimo R$ ${taxas.valor_minimo_vaga.toFixed(2)}`;
@@ -242,22 +243,44 @@ export default function TelaCadastroVaga(props: any) {
   const avancarEtapa = () => { const e = validarEtapa(etapa); if (e) { setErro(e); return; } setErro(''); setEtapa((s) => Math.min(s + 1, 3)); };
   const voltarEtapa = () => { setErro(''); setEtapa((s) => Math.max(s - 1, 0)); };
   const publicar = async () => {
+    // Trava final: nem que a validacao de etapa tenha sido burlada, publicar
+    // sem turno NAO passa daqui.
+    if (!turnos.length) { setErro('Pelo menos 1 turno e obrigatorio: adicione dia, horario e valor antes de publicar'); return; }
     const msgErro = validar(); if (msgErro) { setErro(msgErro); return; }
     setCarregando(true); setErro(''); setSucesso('');
     try {
       const timezone = Intl.DateTimeFormat().resolvedOptions().timeZone || 'America/Sao_Paulo';
+      const turnosPayload = turnosOrdenados.map((x: any) => ({
+        data: String(x.data).slice(0, 10),
+        hora_inicio: String(x.hora_inicio).slice(0, 5),
+        hora_fim: String(x.hora_fim).slice(0, 5),
+        valor_servico: Number(String(x.valor_servico).replace(',', '.')) || 0,
+        valor_transporte: Number(String(x.valor_transporte ?? 0).replace(',', '.')) || 0,
+      }));
       const payload = {
         titulo: form.titulo, descricao: form.descricao, funcaoId: Number(form.funcaoId),
         valor_servico: valorTotalTurnos,
-        valor_transporte: turnos.reduce((s: number, x: any) => s + Number(x.valor_transporte || 0), 0),
+        valor_transporte: turnosPayload.reduce((s: number, x: any) => s + Number(x.valor_transporte || 0), 0),
         data_inicio_local: inicioWall, data_fim_local: fimWall, timezone,
         quantidade_vagas: Number(form.quantidadeVagas) || 1,
         data_limite_candidatura: form.dataLimiteCandidatura ? new Date(form.dataLimiteCandidatura).toISOString() : null,
-        endereco_id: form.enderecoId, turnos: turnosOrdenados,
+        endereco_id: form.enderecoId, turnos: turnosPayload,
       };
+      console.log('[Publicar] payload turnos:', turnosPayload);
       const url = isEditando && vagaEdicao?.id ? `/api/vagas/${vagaEdicao.id}` : `/api/vagas`;
       const method = isEditando ? 'PUT' : 'POST';
       const data = await apiFetch(url, { method, body: JSON.stringify(payload) });
+      // VERIFICA se os turnos foram salvos de verdade. Antes dava "sucesso"
+      // mesmo com o backend ignorando os turnos — ai o Mural so mostrava a data.
+      const vagaIdSalva = Number(data?.vaga?.id ?? data?.data?.id ?? data?.id ?? vagaEdicao?.id);
+      if (vagaIdSalva) {
+        const conf = await apiFetch(`/api/vagas/${vagaIdSalva}/turnos`).catch(() => null);
+        const salvos = conf?.turnos ?? conf?.data?.turnos ?? conf?.data ?? (Array.isArray(conf) ? conf : []);
+        console.log('[Publicar] turnos salvos no backend:', salvos);
+        if (!Array.isArray(salvos) || salvos.length !== turnosPayload.length) {
+          throw new Error(`Vaga salva, mas os ${turnosPayload.length} turno(s) NAO foram salvos no backend (salvos: ${Array.isArray(salvos) ? salvos.length : 0}). O backend esta ignorando o campo "turnos" no POST/PUT /api/vagas.`);
+        }
+      }
       setSucesso(isEditando ? `Vaga #${vagaEdicao.id} atualizada!` : `Vaga publicada! ${data.calculo ? `Freela recebe R$ ${data.calculo.freela_recebe_liquido.toFixed(2)}` : ''}`);
       localStorage.removeItem('uaifrila_vaga_editar');
       setTimeout(() => { if (propsSetTelaAtiva) propsSetTelaAtiva('trampos'); }, 1500);
@@ -280,7 +303,7 @@ export default function TelaCadastroVaga(props: any) {
           {etapa === 1 && <EtapaVagaAgenda turnos={turnos} onConfirmar={(novos: Turno[]) => { setTurnos(novos); setErro(''); setEtapa(2); }} onCancelar={() => { setErro(''); setEtapa(0); }} etapas={ETAPAS_VAGA} etapa={etapa} antecedenciaMinutos={antecedenciaMinutos} />}
           {etapa === 2 && <EtapaVagaEnderecoValores form={form} setForm={setForm} carregandoEnderecoAtivo={carregandoEnderecoAtivo} turnos={turnos} turnosOrdenados={turnosOrdenados} valorTotalTurnos={valorTotalTurnos} calculoBackend={calculoBackend} />}
           {etapa === 3 && <EtapaVagaRevisao form={form} turnos={turnos} turnosOrdenados={turnosOrdenados} valorTotalTurnos={valorTotalTurnos} calculoBackend={calculoBackend} />}
-          {etapa !== 1 && <WizardNavegacao etapas={ETAPAS_VAGA} etapa={etapa} onVoltar={voltarEtapa} onAvancar={avancarEtapa} onFinalizar={publicar} finalizarLabel={carregando ? 'Publicando...' : isEditando ? 'Atualizar Vaga' : 'Publicar Vaga'} carregando={carregando} podeFinalizar={!!form.enderecoId && !!form.funcaoId} />}
+          {etapa !== 1 && <WizardNavegacao etapas={ETAPAS_VAGA} etapa={etapa} onVoltar={voltarEtapa} onAvancar={avancarEtapa} onFinalizar={publicar} finalizarLabel={carregando ? 'Publicando...' : isEditando ? 'Atualizar Vaga' : 'Publicar Vaga'} carregando={carregando} podeFinalizar={!!form.enderecoId && !!form.funcaoId && turnos.length > 0} />}
         </div>
       </div>
     </div>
