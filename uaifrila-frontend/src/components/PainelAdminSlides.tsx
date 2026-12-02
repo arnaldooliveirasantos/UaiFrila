@@ -222,11 +222,11 @@ export default function PainelAdminSlides() {
       {/* ACOES DO BOTAO — tabela slide_acoes_botao. Aqui se muda para
           onde cada botao leva no SITE e no APP, sem mexer em codigo.
           Formato: "tela" ou "tela:parametro" (ex.: cadastro:FREELA). */}
-      <h3 className={styles.typography.subtitle}>Ações do botão — para onde cada botão leva</h3>
+      <h3 className={styles.typography.h3}>Ações do botão — para onde cada botão leva</h3>
       <p className={styles.typography.caption}>Site e app podem levar para lugares diferentes. Ex.: "mural" no site abre o Mural; no app leva para o Login (o Mural exige login no app).</p>
       {acoes.map((a) => (
         <div key={a.id} className={styles.card}>
-          <p className={styles.typography.subtitle}>{a.icone} {a.rotulo} <span className={styles.typography.caption}>({a.chave})</span></p>
+          <p className={styles.typography.h3}>{a.icone} {a.rotulo} <span className={styles.typography.caption}>({a.chave})</span></p>
           <div className="grid gap-2 md:grid-cols-2">
             <div>
               <label className={styles.label}>Destino no SITE</label>
