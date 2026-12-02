@@ -160,6 +160,13 @@ export class VagaService extends BaseService<VagaModel> {
       if (pool) {
         try { const re = await pool.query(`SELECT e.*, c.nome as cidade_nome, e2.sigla as cidade_estado FROM enderecos_vaga ev JOIN enderecos e ON e.id=ev.endereco_id LEFT JOIN cidades c ON c.id=e.cidade_id LEFT JOIN estados e2 ON e2.id=c.estado_id WHERE ev.vaga_id=$1 AND ev.ativo=true LIMIT 1`, [v.id]); enderecoVaga = re.rows[0] || null; } catch (e: any) { this.handleError(e, 'VagaService.listarComFiltroOuMinhas.enderecoVaga'); }
       }
+      // TURNOS DO MURAL — sem isso, vaga.turnos vem undefined e o Mural so
+      // mostra a data de inicio (fallback), mesmo com os turnos salvos no banco.
+      // Mesmo padrao do enderecoVaga acima: uma query por vaga dentro do loop.
+      let turnosVaga: any[] = [];
+      if (pool) {
+        try { const rt = await pool.query(`SELECT id, vaga_id, data, hora_inicio, hora_fim, atravessa_meia_noite, duracao_minutos, valor_servico, valor_transporte, ordem, status FROM vaga_turnos WHERE vaga_id=$1 ORDER BY data, hora_inicio, id`, [v.id]); turnosVaga = rt.rows || []; } catch (e: any) { this.handleError(e, 'VagaService.listarComFiltroOuMinhas.turnosVaga'); }
+      }
       // Vaga em que o usuario ja se candidatou (PENDENTE/ACEITA/EM_ANALISE) NAO
       // aparece no Mural — ela e acompanhada em Meus Trampos.
       if (minhasCandidaturas.has(Number(v.id))) continue;
@@ -182,6 +189,7 @@ export class VagaService extends BaseService<VagaModel> {
         permite_cancelar: v.permite_cancelar ?? !['EM_ANDAMENTO','FINALIZADA','CANCELADA','FECHADA'].includes(statusChave),
         permite_candidatar: v.permite_candidatar ?? true,
         data_inicio: v.data_inicio, data_fim: v.data_fim,
+        turnos: turnosVaga,
         valor_servico: v.valor_servico, valor_transporte: v.valor_transporte,
         calculo,
         bairro: enderecoVaga?.bairro, cidade_nome: enderecoVaga?.cidade_nome, cidade_estado: enderecoVaga?.cidade_estado,
@@ -289,12 +297,12 @@ export class VagaService extends BaseService<VagaModel> {
       try { await this.deletar(vagaId); } catch (e2: any) { registrarErro('VagaService.criar.rollbackVinculoEndereco', e2, { vagaId }); }
       throw new Error('Não foi possível vincular o endereço à vaga: ' + (e.message || 'erro desconhecido'));
     }
-    // TURNOS — era aqui que se perdiam: o criar() ignorava dados.turnos e
-    // ninguem salvava na tabela vaga_turnos, por isso o Mural so mostrava
-    // a data de inicio. OBRIGATORIO: pelo menos 1 turno.
-    // A transacao e por request (TransactionMiddleware): se salvar os turnos
-    // falhar, o erro faz a resposta >= 400 e a transacao inteira (vaga +
-    // endereco + turnos) da ROLLBACK — nunca fica vaga "sucesso" sem turno.
+    // TURNOS — o criar() ignorava dados.turnos e ninguem salvava na tabela
+    // vaga_turnos, por isso o Mural so mostrava a data de inicio.
+    // OBRIGATORIO: pelo menos 1 turno. A transacao e por request
+    // (TransactionMiddleware): se salvar os turnos falhar, a resposta >= 400
+    // faz a transacao inteira (vaga + endereco + turnos) dar ROLLBACK —
+    // nunca fica vaga "sucesso" sem turno.
     if (!Array.isArray(dados.turnos) || !dados.turnos.length) {
       throw new Error('Pelo menos 1 turno é obrigatório: informe dia, período e valor');
     }
