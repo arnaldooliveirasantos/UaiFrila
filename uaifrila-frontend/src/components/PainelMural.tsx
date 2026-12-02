@@ -137,13 +137,15 @@ export function PainelMural({ usuario, setTelaAtiva }: { usuario?: any; setTelaA
           (inicioValido(v) || ehMinha(v)) && !(jaCandidatei(v) && !ehMinha(v)));
         const comTurnos = await Promise.all(futuras.map(async (v: any) => {
           const naLista = extrairTurnos(v);
-          if (naLista.length) return { ...v, turnos: naLista, _debug_turnos: `DEBUG turnos — na lista: ${naLista.length} | salvos: ${naLista.length}` };
-          let turnos: any[] = []; let r1 = 'erro'; let r2 = '-';
-          try { const d: any = await apiFetch(`/api/vagas/${v.id}/turnos`); const ex = extrairTurnos(d); r1 = Array.isArray(d?.turnos) ? `${d.turnos.length}` : (Array.isArray(d?.data) ? `${d.data.length}` : JSON.stringify(d)?.slice(0, 120) ?? ''); turnos = ex; } catch (e: any) { r1 = `erro: ${e?.message || e}`; }
+          if (naLista.length) return { ...v, turnos: naLista };
+          // Fallback: se a lista nao trouxe os turnos, busca no endpoint
+          // de turnos da vaga e, por ultimo, no detalhe da vaga.
+          let turnos: any[] = [];
+          try { const d: any = await apiFetch(`/api/vagas/${v.id}/turnos`); turnos = extrairTurnos(d); } catch {}
           if (!turnos.length) {
-            try { const d: any = await apiFetch(`/api/vagas/${v.id}`); const ex = extrairTurnos(d?.vaga ?? d?.data ?? d); r2 = `${ex.length}`; turnos = ex; } catch (e: any) { r2 = `erro: ${e?.message || e}`; }
+            try { const d: any = await apiFetch(`/api/vagas/${v.id}`); turnos = extrairTurnos(d?.vaga ?? d?.data ?? d); } catch {}
           }
-          return { ...v, turnos, _debug_turnos: `DEBUG turnos — na lista: 0 | /turnos: ${r1} | detalhe: ${r2} | salvos: ${turnos.length}` };
+          return { ...v, turnos };
         }));
         if (mounted) setVagas(comTurnos);
       } catch (e: any) { if (mounted) setErro(e.message); } finally { if (mounted) setLoading(false); }
@@ -355,7 +357,7 @@ export function PainelMural({ usuario, setTelaAtiva }: { usuario?: any; setTelaA
               <div><div className={styles.typography.caption}>Cidade</div><div className="font-black">{cidade || '—'}</div>{vaga.bairro && <div className={styles.typography.caption}>{vaga.bairro}</div>}</div>
               <div className="col-span-2 md:col-span-3"><div className={styles.typography.caption}>Dias e horários</div>
                 {diasHorarios(vaga, dt, hora)}
-                {vaga._debug_turnos && <div className="mt-1 text-[11px] font-bold bg-yellow-300 text-black px-2 py-1">{vaga._debug_turnos}</div>}
+
               </div>
               <div><div className={styles.typography.caption}>Função</div><div className="font-black">{vaga.funcao || '—'}</div></div>
               {distanciaTexto && <div><div className={styles.typography.caption}>Distância</div><div className="font-black">📍 {distanciaTexto} de você</div></div>}

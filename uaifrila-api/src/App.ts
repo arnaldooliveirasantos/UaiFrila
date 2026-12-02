@@ -37,6 +37,7 @@ import { NotificacaoController } from "./controllers/NotificacaoController";
 import { VagaTemplateController } from "./controllers/VagaTemplateController";
 import { PagamentoController } from "./controllers/PagamentoController";
 import { ProvedorPagamentoController } from "./controllers/ProvedorPagamentoController";
+import { SlideController } from "./controllers/SlideController"; // Slides da landing (Modelo B web / Modelo C app).
 import { PixValidacaoController } from "./controllers/PixValidacaoController";
 import { RepasseController } from "./controllers/RepasseController";
 import { TrampoTurnoController } from "./controllers/TrampoTurnoController";
@@ -196,6 +197,7 @@ export class App {
     const vagaTemplateCtrl: any = new VagaTemplateController();
     const pagamentoCtrl: any = new PagamentoController();
     const provedorPagamentoCtrl: any = new ProvedorPagamentoController();
+    const slideCtrl: any = new SlideController();
     const pixValidacaoCtrl: any = new PixValidacaoController();
     const repasseCtrl: any = new RepasseController();
     const trampoTurnoCtrl: any = new TrampoTurnoController();
@@ -271,6 +273,29 @@ export class App {
       "/api/admin/provedores-pagamento/:provedor/ativar",
       authMiddleware,
       (req, res) => provedorPagamentoCtrl.ativar(req, res),
+    );
+    // Slides da landing (ADMIN): criar/editar/excluir. O controller exige
+    // ADMIN ou SUPER_ADMIN (checkRole). Segue o mesmo padrao das rotas de
+    // provedores acima: authMiddleware por rota.
+    this.expressApp.get(
+      "/api/admin/slides",
+      authMiddleware,
+      (req, res) => slideCtrl.listarAdmin(req, res),
+    );
+    this.expressApp.post(
+      "/api/admin/slides",
+      authMiddleware,
+      (req, res) => slideCtrl.criar(req, res),
+    );
+    this.expressApp.put(
+      "/api/admin/slides/:id",
+      authMiddleware,
+      (req, res) => slideCtrl.atualizar(req, res),
+    );
+    this.expressApp.delete(
+      "/api/admin/slides/:id",
+      authMiddleware,
+      (req, res) => slideCtrl.deletar(req, res),
     );
     // Pix de terceiro: confirmação por e-mail (token 6 dígitos).
     this.expressApp.post(
@@ -372,17 +397,10 @@ export class App {
       (req, res) => vagaCtrl.listar(req, res),
     );
 
-    // GET turnos da vaga e PUBLICO (igual a /vagas/abertas): o Mural e publico
-    // e precisa ler os turnos sem token. ANTES ficava DEPOIS do use('/api',
-    // authMiddleware) -> visitante sem token caia em 401 e o Mural mostrava
-    // so a data de inicio. PUT/POST/DELETE de turnos continuam protegidos abaixo.
-    this.expressApp.get(
-      "/api/vagas/:vagaId/turnos",
-      (req, res) => vagaTurnoCtrl.listarPorVaga(req, res),
-    );
-    this.expressApp.get(
-      "/api/vagas/:vagaId/turnos/resumo",
-      (req, res) => vagaTurnoCtrl.resumo(req, res),
+    // Slides da landing (PUBLICO): a landing do site e a tela inicial do app
+    // leem sem token, antes do login e do cadastro. ?origem=site | app
+    this.expressApp.get("/api/slides", (req, res) =>
+      slideCtrl.listarPublicos(req, res),
     );
 
     // GET /api/tipos-usuario é PÚBLICO (tem que ficar ANTES do authMiddleware).
@@ -521,8 +539,13 @@ export class App {
       vagaCtrl.criar(req, res),
     );
     this.expressApp.post("/api/vagas", (req, res) => vagaCtrl.criar(req, res));
-    // Turnos da vaga — escrita PROTEGIDA (GETs publicos estao acima,
-    // antes do authMiddleware). So o dono da vaga altera a agenda.
+    // Turnos da vaga (agenda: dias + periodos + valor por turno)
+    this.expressApp.get("/api/vagas/:vagaId/turnos", (req, res) =>
+      vagaTurnoCtrl.listarPorVaga(req, res),
+    );
+    this.expressApp.get("/api/vagas/:vagaId/turnos/resumo", (req, res) =>
+      vagaTurnoCtrl.resumo(req, res),
+    );
     this.expressApp.put("/api/vagas/:vagaId/turnos", (req, res) =>
       vagaTurnoCtrl.substituirAgenda(req, res),
     );

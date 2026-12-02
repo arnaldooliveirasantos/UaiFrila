@@ -666,6 +666,49 @@ CREATE TABLE IF NOT EXISTS pix_validacoes (
   atualizado_em timestamptz NOT NULL DEFAULT NOW()
 );
 CREATE INDEX IF NOT EXISTS idx_pix_validacoes_token ON pix_validacoes (token, status);
+
+-- Rode no Postgres (uma vez). Cria a tabela dos slides da landing.
+
+CREATE TABLE IF NOT EXISTS slide_acoes_botao (
+  id SERIAL PRIMARY KEY,
+  chave VARCHAR(30) NOT NULL UNIQUE,
+  rotulo VARCHAR(60) NOT NULL,
+  descricao TEXT NOT NULL DEFAULT '',
+  icone VARCHAR(10) NOT NULL DEFAULT '',
+  destino_site VARCHAR(120) NOT NULL,
+  destino_app VARCHAR(120) NOT NULL,
+  ativo BOOLEAN NOT NULL DEFAULT true,
+  ordem INTEGER NOT NULL DEFAULT 1,
+  criado_em TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+  atualizado_em TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+CREATE INDEX IF NOT EXISTS idx_acoes_botao_ordem ON slide_acoes_botao (ordem, id);
+
+CREATE TABLE IF NOT EXISTS landing_slides (
+  id SERIAL PRIMARY KEY,
+  titulo VARCHAR(120) NOT NULL,
+  subtitulo VARCHAR(200) NOT NULL DEFAULT '',
+  descricao VARCHAR(300) NOT NULL DEFAULT '',
+  imagem_url TEXT NOT NULL DEFAULT '',
+  texto_botao VARCHAR(60) NOT NULL DEFAULT 'Começar',
+  acao_botao VARCHAR(30) NOT NULL DEFAULT 'cadastro-freela'
+    REFERENCES slide_acoes_botao(chave),
+  ordem INTEGER NOT NULL DEFAULT 1,
+  duracao_segundos INTEGER NOT NULL DEFAULT 5
+    CHECK (duracao_segundos BETWEEN 3 AND 15),
+  ativo BOOLEAN NOT NULL DEFAULT true,
+  visivel_em VARCHAR(20) NOT NULL DEFAULT 'site,app',
+  data_inicio DATE,
+  data_fim DATE,
+  criado_em TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+  atualizado_em TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+CREATE INDEX IF NOT EXISTS idx_slides_ordem ON landing_slides (ordem, id);
+CREATE INDEX IF NOT EXISTS idx_slides_publicos ON landing_slides (ativo, ordem) WHERE ativo = true;
+
+
 -- =====================================================================
 -- 8. FUNÇÕES E VIEWS
 -- =====================================================================
@@ -1145,6 +1188,40 @@ VALUES ('VALIDACAO_PIX_TERCEIRO',
   '<p>Olá, {{NOME}}!</p><p>Você cadastrou uma chave Pix em nome de outra pessoa. Para usar essa chave, confirme com o código abaixo:</p><p><strong>{{CODIGO}}</strong></p><p>Código válido por {{TEMPO_EXPIRACAO}} minutos.</p><p><a href="{{LINK_VALIDAR}}">Confirmar no UaiFrila</a></p>',
   'noreply@uaifrila.com.br', 'UAI FRILA')
 ON CONFLICT (chave_uso) DO NOTHING;
+
+
+-- INSERTS das acoes (ON CONFLICT atualiza: rodar de novo NAO duplica
+-- e ainda corrige destino/rotulo se alguem mexeu a mao no banco).
+INSERT INTO slide_acoes_botao (chave, rotulo, descricao, icone, destino_site, destino_app, ativo, ordem) VALUES
+('cadastro-freela', 'Quero trampar', 'Botao de cadastro de quem quer trampar', '💪', 'cadastro:FREELA', 'Cadastro:FREELA', true, 1),
+('cadastro-contratante', 'Quero contratar', 'Botao de cadastro de quem quer contratar', '🧑‍💼', 'cadastro:CONTRATANTE', 'Cadastro:CONTRATANTE', true, 2),
+('mural', 'Ver o Mural', 'Botao para ver as vagas do Mural', '📋', 'mural', 'Login', true, 3),
+('login', 'Fazer login', 'Botao para entrar com conta existente', '🔑', 'login', 'Login', true, 4)
+ON CONFLICT (chave) DO UPDATE SET
+  rotulo = EXCLUDED.rotulo,
+  descricao = EXCLUDED.descricao,
+  icone = EXCLUDED.icone,
+  destino_site = EXCLUDED.destino_site,
+  destino_app = EXCLUDED.destino_app,
+  ativo = EXCLUDED.ativo,
+  ordem = EXCLUDED.ordem,
+  atualizado_em = NOW();
+
+-- ------------------------------------------------------------
+-- 3) INSERTS INICIAIS dos slides (sem duplicar)
+-- ------------------------------------------------------------
+INSERT INTO landing_slides (titulo, subtitulo, descricao, imagem_url, texto_botao, acao_botao, ordem, duracao_segundos, ativo, visivel_em, data_inicio, data_fim)
+SELECT 'Quero trampar', 'Trampos perto de você', 'Veja vagas abertas na sua cidade, com dia, horário e valor por turno. Sem ver quem é o contratante.', '', 'Quero trampar', 'cadastro-freela', 1, 5, true, 'site,app', NULL, NULL
+WHERE NOT EXISTS (SELECT 1 FROM landing_slides WHERE titulo = 'Quero trampar');
+
+INSERT INTO landing_slides (titulo, subtitulo, descricao, imagem_url, texto_botao, acao_botao, ordem, duracao_segundos, ativo, visivel_em, data_inicio, data_fim)
+SELECT 'Quero contratar', 'Freelas prontos para hoje', 'Publique a vaga com turnos e valores. Aceite candidatos e pague em escrow, sem enrolação.', '', 'Quero contratar', 'cadastro-contratante', 2, 5, true, 'site,app', NULL, NULL
+WHERE NOT EXISTS (SELECT 1 FROM landing_slides WHERE titulo = 'Quero contratar');
+
+INSERT INTO landing_slides (titulo, subtitulo, descricao, imagem_url, texto_botao, acao_botao, ordem, duracao_segundos, ativo, visivel_em, data_inicio, data_fim)
+SELECT 'Pagamento seguro', 'Cartão = freela recebe na hora', 'Pix economiza 5% de taxa. Valor reservado até o aceite, estorno total se cancelar antes do início.', '', 'Ver o Mural', 'mural', 3, 5, true, 'site,app', NULL, NULL
+WHERE NOT EXISTS (SELECT 1 FROM landing_slides WHERE titulo = 'Pagamento seguro');
+
 
 -- GRANTS - USUARIOS DE BANCO PARA APLICAÇÃO
 /*

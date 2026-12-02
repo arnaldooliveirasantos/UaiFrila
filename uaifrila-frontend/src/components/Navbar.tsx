@@ -62,9 +62,9 @@ export default function Navbar({ telaAtiva, setTelaAtiva, usuario, onLogout }: a
     };
     apiFetch('/api/vagas/minhas').then((d: any) => { if (vivo) { const n = contar(d); if (n !== null) setTramposAtivos(n); } }).catch(() => {});
     apiFetch('/api/candidaturas/minhas').then((d: any) => { if (vivo) { const n = contar(d); if (n !== null && tramposAtivos === null) setTramposAtivos(n); } }).catch(() => {});
-    apiFetch('/api/ganhos').then((d: any) => {
+    apiFetch('/api/ganhos/meus').then((d: any) => {
       if (!vivo) return;
-      const v = Number(d?.data?.total_mes ?? d?.total_mes ?? d?.data?.total ?? d?.total);
+      const v = Number(d?.resumo?.total_liquido ?? d?.resumo?.total_bruto ?? d?.data?.total_mes ?? d?.total_mes);
       if (!Number.isNaN(v)) setGanhosMes(v);
     }).catch(() => {});
     return () => { vivo = false; };
@@ -114,6 +114,7 @@ export default function Navbar({ telaAtiva, setTelaAtiva, usuario, onLogout }: a
       titulo: 'Meus trampos', icon: '💼',
       itens: [
         { id: 'trampos', label: 'Meus Trampos', icon: '💼', show: () => !!usuario },
+        { id: 'chat', label: 'Chat', icon: '💬', show: () => !!usuario },
         { id: 'publicar', label: 'Publicar Vaga', icon: '➕', show: () => !!usuario && checkContratante() },
         { id: 'candidatos', label: 'Candidatos', icon: '👥', show: () => !!usuario && checkContratante() },
       ],
@@ -144,6 +145,7 @@ export default function Navbar({ telaAtiva, setTelaAtiva, usuario, onLogout }: a
         // Patch 24 (= Patch 23, mas sobre o Navbar certo): item que faltava para abrir a tela.
         // Só admin (checkAdmin), igual a Cidades/Expansão. Aparece no hambúrguer e no desktop.
         { id: 'provedores-pagamento', label: 'Provedores de Pagamento', icon: '🏦', show: () => !!usuario && checkAdmin() },
+        { id: 'admin-slides', label: 'Slides', icon: '🎞️', show: () => !!usuario && checkAdmin() },
       ],
     },
     {

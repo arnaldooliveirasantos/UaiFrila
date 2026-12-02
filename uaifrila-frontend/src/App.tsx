@@ -22,8 +22,11 @@ import PainelPermissoesCategorias from './components/PainelPermissoesCategorias'
 import PainelExpansaoCidades from './components/PainelExpansaoCidades';
 import CodigoFreela from './components/CodigoFreela';
 import PainelProvedoresPagamento from './components/PainelProvedoresPagamento'; // Patch 23: tela de provedores
+import PainelAdminSlides from './components/PainelAdminSlides'; // Admin de slides da landing (Modelo B).
+import NavbarLanding from './components/NavbarLanding'; // Navbar minima da landing: logo + nome + sol/lua.
+import TelaChat from './components/TelaChat'; // Chat no site (API /api/conversas).
 import { useUaiFrilaStyles } from './styles/uaifrila.styles';
-import { apiFetch, apiGetPublic, setToken, clearAuth, getToken } from './utils/Api';
+import { apiFetch, apiGetPublic, setToken, clearAuth, getToken, EVENTO_SESSAO_EXPIRADA } from './utils/Api';
 
 // ANTES (mock/fallback):
 // - App lia localStorage 'uaifrila_usuario' e fingia que estava logado, sem validar o token na API.
@@ -33,6 +36,9 @@ import { apiFetch, apiGetPublic, setToken, clearAuth, getToken } from './utils/A
 // - Única fonte de login: GET /api/auth/me com o token. Se 401, limpa e vai para login.
 // - Login: POST /api/auth/solicitar-codigo (tipo=login) -> ValidacaoCodigo -> POST /api/auth/validar-codigo.
 // - /cancelar?codigo=... OU ?cancelar=true -> tela CancelarCadastro (NUNCA ValidacaoCodigo).
+// - REFRESH: usuario logado (token valido no /api/auth/me) -> vai para o MURAL;
+//   sem token ou token invalido -> fica na LANDING (home). Link de codigo
+//   (/validar ou /cancelar) tem prioridade e NAO e desviado para o mural.
 // - ?codigo=... (sem cancelar) -> tela ValidacaoCodigo.
 
 function AppContent() {
@@ -46,6 +52,18 @@ function AppContent() {
   const [emailFromUrl, setEmailFromUrl] = useState<string | null>(null);
   const [cancelarFromUrl, setCancelarFromUrl] = useState(false);
   const [carregandoSessao, setCarregandoSessao] = useState(true);
+
+  // ERRO DE TOKEN EM QUALQUER TELA -> LANDING (home).
+  // O Api.ts dispara EVENTO_SESSAO_EXPIRADA em todo 401 de chamada
+  // que levou token (sessao expirada/invalida). Aqui nao importa em
+  // qual tela o usuario estava: limpa a sessao e volta para a landing.
+  // Chamadas SEM token (login, validacao, rotas publicas) nao disparam
+  // o evento, entao a tela de login/validacao nunca e desviada por ele.
+  useEffect(() => {
+    const irParaLanding = () => { clearAuth(); setUsuario(null); setTelaAtiva('home'); };
+    window.addEventListener(EVENTO_SESSAO_EXPIRADA, irParaLanding);
+    return () => window.removeEventListener(EVENTO_SESSAO_EXPIRADA, irParaLanding);
+  }, []);
 
   useEffect(() => {
     const params = new URLSearchParams(window.location.search);
@@ -63,9 +81,12 @@ function AppContent() {
     const cancelar = params.get('cancelar') === 'true' || isCancelarPath;
     if (cancelar && codigo && email) { setCancelarFromUrl(true); setCodigoFromUrl(codigo); setEmailFromUrl(email); }
     else if (codigo && email) { setCodigoFromUrl(codigo); setEmailFromUrl(email); setTelaAtiva(tipo === 'cadastro' ? 'validar-cadastro' : 'validar-login'); }
+    // REFRESH: se a URL trouxe codigo (validar/cancelar), a tela dela
+    // ja foi definida acima e NAO pode ser desviada para o mural.
+    const temLinkDeCodigo = !!(codigo && email);
     // Valida sessão de verdade na API, não no localStorage
     (async () => {
-      if (!getToken()) { setCarregandoSessao(false); return; }
+      if (!getToken()) { setTelaAtiva('home'); setCarregandoSessao(false); return; }
       try {
         const data = await apiFetch('/api/auth/me');
         // Backend me() devolve { success, data: <usuario> } - data É o usuário, não data.usuario.
@@ -76,8 +97,12 @@ function AppContent() {
         // AGORA: extractor aceita as 4 formas (usuario / data.usuario / data / direto).
         const u = (data?.usuario?.id ? data.usuario : data?.data?.usuario?.id ? data.data.usuario : data?.data?.id ? data.data : data?.id ? data : null);
         console.log('[App] /auth/me -> usuario id=', (u as any)?.id, 'email=', (u as any)?.email);
-        if ((u as any)?.id) setUsuario(u); else { console.warn('[App] /auth/me sem id, resposta=', data); clearAuth(); }
-      } catch { clearAuth(); setUsuario(null); } finally { setCarregandoSessao(false); }
+        if ((u as any)?.id) {
+          setUsuario(u);
+          // REFRESH com usuario logado -> MURAL (nao fica na landing).
+          if (!temLinkDeCodigo) setTelaAtiva('mural');
+        } else { console.warn('[App] /auth/me sem id, resposta=', data); clearAuth(); if (!temLinkDeCodigo) setTelaAtiva('home'); }
+      } catch { clearAuth(); setUsuario(null); if (!temLinkDeCodigo) setTelaAtiva('home'); } finally { setCarregandoSessao(false); }
     })();
   }, []);
 
@@ -105,8 +130,10 @@ function AppContent() {
   if (cancelarFromUrl) return <CancelarCadastro email={emailFromUrl || ''} codigo={codigoFromUrl || ''} onConcluido={() => { window.history.replaceState({}, '', '/'); setCancelarFromUrl(false); setTelaAtiva('home'); }} onVoltar={() => { window.history.replaceState({}, '', '/'); setCancelarFromUrl(false); setTelaAtiva('home'); }} />;
   if (carregandoSessao) return <div className="min-h-screen pt-[72px] flex items-center justify-center text-xs font-black">Carregando sessão da API...</div>;
   return (
-    <div className="min-h-screen pt-[72px]">
-      <Navbar telaAtiva={telaAtiva} setTelaAtiva={navegar} usuario={usuario} onLogout={handleLogout} />
+    <div className={telaAtiva === 'home' ? 'h-[100dvh] overflow-hidden flex flex-col' : 'min-h-screen pt-[72px]'}>
+      {/* Landing: navbar MINIMA (logo + nome + sol/lua). Nas outras
+          telas a Navbar completa continua normal. */}
+      {telaAtiva === 'home' ? <NavbarLanding /> : <Navbar telaAtiva={telaAtiva} setTelaAtiva={navegar} usuario={usuario} onLogout={handleLogout} />}
       {telaAtiva === 'home' && <LandingPage setTelaAtiva={navegar} />}
       {telaAtiva === 'codigoFreela' && <CodigoFreela setTelaAtiva={navegar} />}
       {telaAtiva === 'cadastro' && <CadastroUnificado onCadastro={(email?: string) => { if (email) { setEmailFromUrl(email); setTelaAtiva('validar-cadastro'); } else setTelaAtiva('login'); }} />}
@@ -121,6 +148,7 @@ function AppContent() {
       {telaAtiva === 'notificacoes' && (usuario ? <TelaNotificacoes /> : <TelaLogin onLogin={handleLogin} setTelaAtiva={setTelaAtiva} />)}
       {telaAtiva === 'publicar' && (usuario ? <TelaCadastroVaga key={publicarKey} usuario={usuario} setTelaAtiva={navegar} /> : <TelaLogin onLogin={handleLogin} setTelaAtiva={setTelaAtiva} />)}
       {telaAtiva === 'trampos' && (usuario ? <PainelMeusTrampos usuario={usuario} setTelaAtiva={navegar} /> : <TelaLogin onLogin={handleLogin} setTelaAtiva={setTelaAtiva} />)}
+      {telaAtiva === 'chat' && (usuario ? <TelaChat usuario={usuario} setTelaAtiva={navegar} /> : <TelaLogin onLogin={handleLogin} setTelaAtiva={setTelaAtiva} />)}
       {telaAtiva === 'candidatos' && (usuario ? <PainelGerenciarCandidatos /> : <TelaLogin onLogin={handleLogin} setTelaAtiva={setTelaAtiva} />)}
       {telaAtiva === 'transacoes' && (usuario ? <PainelTransacoes usuario={usuario} /> : <TelaLogin onLogin={handleLogin} setTelaAtiva={setTelaAtiva} />)}
       {telaAtiva === 'cidades' && (usuario ? <PainelConfiguracaoCidades /> : <TelaLogin onLogin={handleLogin} setTelaAtiva={setTelaAtiva} />)}
@@ -130,6 +158,8 @@ function AppContent() {
       {telaAtiva === 'expansao-cidades' && (usuario ? <PainelExpansaoCidades /> : <TelaLogin onLogin={handleLogin} setTelaAtiva={setTelaAtiva} />)}
       {/* Patch 23: tela de Provedores de Pagamento (admin). ANTES: não havia import nem rota — clicar no menu (quando existia) não abria nada, e o menu nem existia no Navbar real. */}
       {telaAtiva === 'provedores-pagamento' && (usuario ? <PainelProvedoresPagamento /> : <TelaLogin onLogin={handleLogin} setTelaAtiva={setTelaAtiva} />)}
+      {/* Admin de slides da landing (Modelo B). Abrir via navegar('admin-slides'). */}
+      {telaAtiva === 'admin-slides' && (usuario ? <PainelAdminSlides /> : <TelaLogin onLogin={handleLogin} setTelaAtiva={setTelaAtiva} />)}
     </div>
   );
 }
