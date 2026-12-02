@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { apiFetch } from '../utils/Api';
+import { apiFetch, apiGetPublic } from '../utils/Api';
 import { useUaiFrilaStyles } from '../styles/uaifrila.styles';
 
 // Pagina ADMIN de slides: criar, editar, desativar, excluir e ordenar.
@@ -28,6 +28,20 @@ type AcaoBotao = {
   destino_site: string; destino_app: string; ativo: boolean; ordem: number;
 };
 
+// A API admin devolve destinoSite/destinoApp (o toJSON do BaseModel
+// usa o nome da PROPRIEDADE, nao o nome da coluna). O endpoint publico
+// devolve destino_site/destino_app. Normaliza os dois formatos para
+// um so, senao os destinos chegam undefined e o select fica vazio.
+const normalizarAcoes = (lista: any): AcaoBotao[] =>
+  (Array.isArray(lista) ? lista : []).map((a: any) => ({
+    id: Number(a?.id ?? 0), chave: String(a?.chave ?? ''),
+    rotulo: String(a?.rotulo ?? a?.chave ?? ''),
+    descricao: String(a?.descricao ?? ''), icone: String(a?.icone ?? ''),
+    destino_site: String(a?.destino_site ?? a?.destinoSite ?? ''),
+    destino_app: String(a?.destino_app ?? a?.destinoApp ?? ''),
+    ativo: a?.ativo === true || a?.ativo === 1, ordem: Number(a?.ordem ?? 1),
+  }));
+
 export default function PainelAdminSlides() {
   const styles = useUaiFrilaStyles();
   const [slides, setSlides] = useState<Slide[]>([]);
@@ -55,10 +69,22 @@ export default function PainelAdminSlides() {
         data_inicio: String(s.data_inicio ?? s.dataInicio ?? '').slice(0, 10),
         data_fim: String(s.data_fim ?? s.dataFim ?? '').slice(0, 10),
       })));
+      // ACOES DO BOTAO: tenta o endpoint ADMIN primeiro (lista tudo,
+      // inclusive inativas). Se ele falhar — ex.: a rota do PATCH_App
+      // ainda nao foi aplicada na API — cai para o endpoint PUBLICO,
+      // que devolve as acoes ativas com os dois destinos. Assim o
+      // select NUNCA fica vazio por causa de uma rota faltando.
+      // ANTES a busca ficava FORA do try: se desse erro, a promise
+      // rejeitada nao era tratada e o setAcoes nunca rodava.
+      try {
+        const da: any = await apiFetch('/api/admin/slides/acoes');
+        setAcoes(normalizarAcoes(da?.data));
+      } catch {
+        const dp: any = await apiGetPublic('/api/slides/acoes?origem=site');
+        setAcoes(normalizarAcoes(dp?.data));
+      }
     } catch (e: any) { setErro(e?.message || 'Não foi possível carregar os slides'); }
     finally { setCarregando(false); }
-    const da: any = await apiFetch('/api/admin/slides/acoes');
-    setAcoes(Array.isArray(da?.data) ? da.data : []);
   };
   useEffect(() => { carregar(); }, []);
 
@@ -165,7 +191,7 @@ export default function PainelAdminSlides() {
           </div>
           <div>
             <label className={styles.label}>Ação do botão</label>
-            <select value={form.acao_botao} onChange={(e) => set('acao_botao', e.target.value)} className={styles.select}>{acoes.map((a) => <option key={a.chave} value={a.chave}>{a.rotulo} — site: {a.destino_site} • app: {a.destino_app}</option>)}</select>
+            <select value={form.acao_botao} onChange={(e) => set('acao_botao', e.target.value)} className={styles.select}>{acoes.length ? acoes.map((a) => <option key={a.chave} value={a.chave}>{a.rotulo} — site: {a.destino_site} • app: {a.destino_app}</option>) : <option value={form.acao_botao}>Carregando ações do botão...</option>}</select>
           </div>
           <div>
             <label className={styles.label}>Ordem / importância *</label>
@@ -218,11 +244,14 @@ export default function PainelAdminSlides() {
         </div>
       )}
 
-      <h2 className={styles.typography.h2 + ' mt-8'}>
       {/* ACOES DO BOTAO — tabela slide_acoes_botao. Aqui se muda para
           onde cada botao leva no SITE e no APP, sem mexer em codigo.
-          Formato: "tela" ou "tela:parametro" (ex.: cadastro:FREELA). */}
-      <h3 className={styles.typography.h3}>Ações do botão — para onde cada botão leva</h3>
+          Formato: "tela" ou "tela:parametro" (ex.: cadastro:FREELA).
+          ANTES o <h2> abria aqui e so fechava depois de "Slides —
+          ordem de importancia", deixando o <h3>, o <p> e os cards
+          DENTRO do h2 -> Warning validateDOMNesting. Agora cada
+          titulo fecha na hora. */}
+      <h2 className={styles.typography.h2 + ' mt-8'}>Ações do botão — para onde cada botão leva</h2>
       <p className={styles.typography.caption}>Site e app podem levar para lugares diferentes. Ex.: "mural" no site abre o Mural; no app leva para o Login (o Mural exige login no app).</p>
       {acoes.map((a) => (
         <div key={a.id} className={styles.card}>
@@ -241,7 +270,7 @@ export default function PainelAdminSlides() {
         </div>
       ))}
 
-      Slides — ordem de importância</h2>
+      <h2 className={styles.typography.h2 + ' mt-8'}>Slides — ordem de importância</h2>
       {carregando && <div className={styles.card + ' mt-4'}><p className={styles.typography.body + ' animate-pulse'}>Carregando slides...</p></div>}
       {!carregando && !slides.length && <div className={styles.cardSmall + ' mt-4'}><p className={styles.typography.body}>Nenhum slide criado ainda.</p></div>}
       {!carregando && slides.map((s) => (
