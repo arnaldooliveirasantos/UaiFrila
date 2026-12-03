@@ -102,6 +102,10 @@ export async function apiFetch(path: string, init: RequestInit & { token?: strin
   const headers: Record<string, string> = { 'Content-Type': 'application/json', ...((rest.headers as any) || {}) };
   const t = token ?? (await getToken());
   if (t) headers.Authorization = 'Bearer ' + t;
+  else if (__DEV__) console.warn(
+    '[Api] SEM TOKEN -> ' + path + ' — nenhuma tela chamou setAuthToken() ainda, ' +
+    'ou o token salvo veio undefined. A API vai responder "Token não fornecido".',
+  );
   const res = await fetch(join(path), { ...rest, headers });
   return tratarResposta(res);
 }

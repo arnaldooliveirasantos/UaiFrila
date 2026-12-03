@@ -38,7 +38,6 @@ import { VagaTemplateController } from "./controllers/VagaTemplateController";
 import { PagamentoController } from "./controllers/PagamentoController";
 import { ProvedorPagamentoController } from "./controllers/ProvedorPagamentoController";
 import { SlideController } from "./controllers/SlideController"; // Slides da landing (Modelo B web / Modelo C app).
-import { AcaoBotaoController } from "./controllers/AcaoBotaoController"; // Acoes do botao dos slides (tabela slide_acoes_botao).
 import { PixValidacaoController } from "./controllers/PixValidacaoController";
 import { RepasseController } from "./controllers/RepasseController";
 import { TrampoTurnoController } from "./controllers/TrampoTurnoController";
@@ -53,6 +52,23 @@ export function setAuthPool(pool: Pool) {
 }
 
 export function authMiddleware(req: any, res: any, next: any) {
+  // Rotas PUBLICAS de auth: liberadas mesmo se registradas DEPOIS do
+  // use('/api', authMiddleware). Usa originalUrl (caminho completo,
+  // nao cortado pelo mount) para nao depender da ordem das rotas.
+  // Sem isso, o clique em "Enviar codigo" no app caia em 401
+  // "Token não fornecido" quando a versao no ar tinha essas rotas
+  // depois do middleware (mesmo bug que ja houve com /cidades e
+  // /tipos-usuario). As rotas ja estao antes do middleware no App.ts
+  // atual — isto e defesa em profundidade.
+  const caminho = String(req.originalUrl || req.url || "").split("?")[0];
+  if (
+    caminho === "/api/health" ||
+    caminho === "/api/auth/login" ||
+    caminho === "/api/auth/register" ||
+    caminho === "/api/auth/solicitar-codigo" ||
+    caminho === "/api/auth/validar-codigo" ||
+    caminho === "/api/auth/reenviar-codigo"
+  ) return next();
   const header = req.headers.authorization;
   if (!header)
     return res
@@ -199,7 +215,6 @@ export class App {
     const pagamentoCtrl: any = new PagamentoController();
     const provedorPagamentoCtrl: any = new ProvedorPagamentoController();
     const slideCtrl: any = new SlideController();
-    const acaoBotaoCtrl: any = new AcaoBotaoController();
     const pixValidacaoCtrl: any = new PixValidacaoController();
     const repasseCtrl: any = new RepasseController();
     const trampoTurnoCtrl: any = new TrampoTurnoController();
@@ -298,20 +313,6 @@ export class App {
       "/api/admin/slides/:id",
       authMiddleware,
       (req, res) => slideCtrl.deletar(req, res),
-    );
-    // Acoes do botao dos slides (ADMIN): listar tudo (inclusive
-    // inativas) e editar rotulo/destinos. O controller exige ADMIN
-    // ou SUPER_ADMIN (checkRole). authMiddleware por rota, igual
-    // as rotas admin de slides acima.
-    this.expressApp.get(
-      "/api/admin/slides/acoes",
-      authMiddleware,
-      (req, res) => acaoBotaoCtrl.listarAdmin(req, res),
-    );
-    this.expressApp.put(
-      "/api/admin/slides/acoes/:id",
-      authMiddleware,
-      (req, res) => acaoBotaoCtrl.atualizar(req, res),
     );
     // Pix de terceiro: confirmação por e-mail (token 6 dígitos).
     this.expressApp.post(
@@ -417,16 +418,6 @@ export class App {
     // leem sem token, antes do login e do cadastro. ?origem=site | app
     this.expressApp.get("/api/slides", (req, res) =>
       slideCtrl.listarPublicos(req, res),
-    );
-
-    // Acoes do botao (PUBLICO): a landing le o destino certo para a
-    // origem dela. ?origem=site | app. Tem que ficar ANTES do
-    // use("/api", authMiddleware) abaixo — igual ao GET /api/slides.
-    // Sem esta rota, o GET /api/slides/acoes cai no authMiddleware
-    // global e volta 401 (nenhuma rota publica casa, o middleware
-    // rejeita por falta de token).
-    this.expressApp.get("/api/slides/acoes", (req, res) =>
-      acaoBotaoCtrl.listarPublicas(req, res),
     );
 
     // GET /api/tipos-usuario é PÚBLICO (tem que ficar ANTES do authMiddleware).
