@@ -5,7 +5,7 @@ import { useTheme } from '../../context/ThemeContext';
 import { TelaBase } from '../../components/TelaBase';
 import { AppButton, ErrorBox } from '../../components/AppButton';
 import { Icone } from '../../components/Icone';
-import { apiGetPublic, listaDaApi } from '../../services/api';
+import { apiGetPublic, listaDaApi, mascaraMoeda } from '../../services/api';
 import { UsuarioService } from '../../services/UsuarioService';
 import { formatarCNPJ, formatarCPF } from '../../utils/mascaras';
 
@@ -173,7 +173,7 @@ export function TelaCadastro({ navigation, route }: any) {
       if (cnpj && somenteDigitos(cnpj).length !== 14) return 'CNPJ deve ter 14 dígitos';
       if (queroTrampar) {
         if (!funcao.trim()) return 'Informe sua função principal (ex.: Garçom)';
-        const valor = Number(valorHora.replace(',', '.'));
+        const valor = Number(valorHora.replace(/\./g, '').replace(',', '.'));
         if (!Number.isFinite(valor) || valor <= 0) return 'Informe seu valor por hora';
       }
       return null;
@@ -206,7 +206,7 @@ export function TelaCadastro({ navigation, route }: any) {
 
   // Mesmo formato do montarDadosCadastro do web.
   const montarDadosCadastro = () => {
-    const valor = queroTrampar ? Number(valorHora.replace(',', '.')) : null;
+    const valor = queroTrampar ? Number(valorHora.replace(/\./g, '').replace(',', '.')) : null;
     const funcaoFinal = queroTrampar ? funcao.trim() : null;
     return {
       nome: nome.trim(), nome_completo: nome.trim(),
@@ -364,8 +364,8 @@ export function TelaCadastro({ navigation, route }: any) {
             <>
               {campo('Função principal *', funcao, setFuncao, { placeholder: 'Ex.: Garçom, Bartender, Cozinheiro' })}
               {campo('Valor por hora (R$) *', valorHora,
-                (v) => setValorHora(v.replace(/[^\d.,]/g, '')),
-                { placeholder: 'Ex.: 25,00', keyboardType: 'decimal-pad' })}
+                (v) => setValorHora(mascaraMoeda(v)),
+                { placeholder: '0,00', keyboardType: 'number-pad' })}
               <Text style={styles.label}>Bio</Text>
               <TextInput
                 style={styles.textarea}

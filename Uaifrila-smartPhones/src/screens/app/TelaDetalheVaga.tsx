@@ -8,7 +8,7 @@ import { tipoDoUsuario, useAuth } from '../../context/AuthContext';
 import { BarraInferior, TelaBase } from '../../components/TelaBase';
 import { AppButton, ErrorBox, SuccessBox } from '../../components/AppButton';
 import { formatarReais } from '../../services/api';
-import { VagaService, cidadeVaga, dataCurta, horaCurta, valorVaga } from '../../services/VagaService';
+import { VagaService, cidadeVaga, dataCurta, horaCurta, turnoHoraFim, turnoHoraInicio, turnoValorServico, turnoValorTransporte, valorVaga } from '../../services/VagaService';
 
 export function TelaDetalheVaga({ route, navigation }: any) {
   const { styles } = useTheme();
@@ -36,7 +36,7 @@ export function TelaDetalheVaga({ route, navigation }: any) {
   useEffect(() => { carregarTurnos(); }, [carregarTurnos]);
 
   const totalTurnos = turnos.reduce(
-    (s, t) => s + Number(t.valor_servico || 0) + Number(t.valor_transporte || 0), 0);
+    (s, t) => s + turnoValorServico(t) + turnoValorTransporte(t), 0);
   const total = totalTurnos > 0 ? totalTurnos : valorVaga(vaga) + Number(vaga.valor_transporte || 0);
   const cidade = cidadeVaga(vaga);
 
@@ -129,11 +129,11 @@ export function TelaDetalheVaga({ route, navigation }: any) {
           : turnos.map((t: any, i: number) => (
             <View key={String(t.id ?? i)} style={{ marginBottom: 8 }}>
               <Text style={[styles.bodySmall, { fontWeight: '900' }]}>
-                {dataCurta(t.data)} • {horaCurta(t.hora_inicio)}–{horaCurta(t.hora_fim)}
+                {dataCurta(t.data)} • {horaCurta(turnoHoraInicio(t))}–{horaCurta(turnoHoraFim(t))}
               </Text>
               <Text style={styles.caption}>
-                Serviço {formatarReais(t.valor_servico)}
-                {Number(t.valor_transporte || 0) > 0 ? ` • Transporte ${formatarReais(t.valor_transporte)}` : ''}
+                Serviço {formatarReais(turnoValorServico(t))}
+                {turnoValorTransporte(t) > 0 ? ` • Transporte ${formatarReais(turnoValorTransporte(t))}` : ''}
               </Text>
             </View>
           ))}

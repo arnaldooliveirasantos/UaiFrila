@@ -5,7 +5,7 @@
   "main": "dist/Server.js",
   "scripts": {
     "dev": "ts-node-dev --respawn --transpile-only -r dotenv/config src/Server.ts",
-    "build": "tsc -p Tsconfig.json",
+    "build": "tsc -p tsconfig.json",
     "start": "node -r dotenv/config dist/Server.js",
     "test": "jest --runInBand --detectOpenHandles"
   },

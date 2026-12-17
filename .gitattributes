@@ -1,0 +1,8 @@
+# Fim de linha sempre LF no repositorio (Windows e Linux iguais)
+* text=auto eol=lf
+*.bat text eol=crlf
+*.png binary
+*.jpg binary
+*.jpeg binary
+*.ttf binary
+*.keystore binary

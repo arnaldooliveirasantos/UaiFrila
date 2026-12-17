@@ -1,5 +1,6 @@
 // Publicar/editar vaga — wizard igual à TelaCadastroVaga web:
-// categoria/função, template opcional, dados, turnos, endereço ativo,
+// categoria/função, template opcional, dados, turnos, endereço da vaga
+// (lista + cadastro novo no modal, igual ao web),
 // cálculo no backend (POST /api/vagas/calcular) e revisão.
 // Variáveis (valor mínimo, comissão, antecedência) vêm da API,
 // sem valor fixo inventado. Edição quando route.params.vaga existe.
@@ -9,8 +10,13 @@ import { useTheme } from '../../context/ThemeContext';
 import { BarraInferior, TelaBase } from '../../components/TelaBase';
 import { AppButton, ErrorBox, SuccessBox } from '../../components/AppButton';
 import { Icone } from '../../components/Icone';
-import { formatarReais } from '../../services/api';
-import { TurnoVaga, VagaService } from '../../services/VagaService';
+import { formatarReais, mascaraMoeda } from '../../services/api';
+import {
+  TurnoVaga, VagaService, turnoHoraFim, turnoHoraInicio,
+  turnoValorServico, turnoValorTransporte,
+} from '../../services/VagaService';
+import { CampoData, CampoHora, dataBR } from '../../components/SeletorDataHora';
+import { ModalEnderecosVaga, enderecoTexto } from '../../components/FormularioEndereco';
 
 const ETAPAS = ['O que é a vaga', 'Dias e turnos', 'Endereço e valores', 'Revisão'];
 
@@ -49,7 +55,10 @@ export function TelaPublicar({ route, navigation }: any) {
     vagaEdicao?.data_limite_candidatura ? String(vagaEdicao.data_limite_candidatura).slice(0, 10) : '');
   const [turnos, setTurnos] = useState<TurnoForm[]>([turnoVazio()]);
   const [endereco, setEndereco] = useState<any>(null);
+  const [enderecos, setEnderecos] = useState<any[]>([]);
   const [semEndereco, setSemEndereco] = useState(false);
+  const [modalEnderecos, setModalEnderecos] = useState(false);
+  const [enderecosCarregados, setEnderecosCarregados] = useState(false);
   const [taxas, setTaxas] = useState<{ valor_minimo_vaga: number; comissao_percentual: number } | null>(null);
   const [antecedencia, setAntecedencia] = useState<number | null>(null);
   const [calculo, setCalculo] = useState<any>(null);
@@ -91,14 +100,12 @@ export function TelaPublicar({ route, navigation }: any) {
   }, [turnosValidos]);
 
   const carregar = useCallback(async () => {
-    setCarregando(true); setErro('');
+    setCarregando(true); setErro(''); setSucesso('');
     const falhas: string[] = [];
     const [rc, rt, re, rv1, rv2, rv3] = await Promise.allSettled([
       VagaService.categoriasComFuncoes(),
       VagaService.templates(),
-      editando && vagaEdicao?.endereco_id
-        ? Promise.resolve({ id: vagaEdicao.endereco_id, endereco_completo: vagaEdicao.endereco_completo || '', cidade_nome: vagaEdicao.cidade_nome || '' })
-        : VagaService.enderecoAtivo(),
+      VagaService.meusEnderecos(),
       VagaService.variavelNumero('VALOR_MINIMO_VAGA'),
       VagaService.variavelNumero('COMISSAO_PLATAFORMA_PERCENTUAL'),
       VagaService.variavelNumero('VAGA_ANTECEDENCIA_MINUTOS'),
@@ -113,9 +120,16 @@ export function TelaPublicar({ route, navigation }: any) {
     if (rt.status === 'fulfilled') setTemplates(rt.value);
     else falhas.push(`templates: ${(rt.reason as any)?.message || 'erro'}`);
     if (re.status === 'fulfilled') {
-      if (re.value?.id) { setEndereco(re.value); setSemEndereco(false); }
-      else { setEndereco(null); setSemEndereco(true); }
-    } else falhas.push(`endereço ativo: ${(re.reason as any)?.message || 'erro'}`);
+      const lista = re.value;
+      setEnderecos(lista);
+      setEnderecosCarregados(true);
+      // Pre-seleciona o endereco atual da vaga (edicao); senao o ativo.
+      const atual = editando && vagaEdicao?.endereco_id
+        ? lista.find((e: any) => Number(e.id) === Number(vagaEdicao.endereco_id)) : null;
+      const escolhido = atual || lista.find((e: any) => e.ativo) || lista[0] || null;
+      setEndereco(escolhido);
+      setSemEndereco(!escolhido);
+    } else falhas.push(`endereços: ${(re.reason as any)?.message || 'erro'}`);
     if (rv1.status === 'fulfilled' && rv2.status === 'fulfilled') {
       setTaxas({ valor_minimo_vaga: rv1.value, comissao_percentual: rv2.value });
     } else falhas.push('variáveis de valor/comissão');
@@ -127,10 +141,10 @@ export function TelaPublicar({ route, navigation }: any) {
         if (lista.length) {
           setTurnos(lista.map((x: any) => ({
             data: String(x.data).slice(0, 10),
-            hora_inicio: String(x.hora_inicio).slice(0, 5),
-            hora_fim: String(x.hora_fim).slice(0, 5),
-            valor_servico: textoBR(x.valor_servico),
-            valor_transporte: textoBR(x.valor_transporte),
+            hora_inicio: String(turnoHoraInicio(x) ?? '').slice(0, 5),
+            hora_fim: String(turnoHoraFim(x) ?? '').slice(0, 5),
+            valor_servico: textoBR(turnoValorServico(x)),
+            valor_transporte: textoBR(turnoValorTransporte(x)),
           })));
         }
       } catch (e: any) { falhas.push(`turnos da vaga: ${e?.message || 'erro'}`); }
@@ -159,6 +173,24 @@ export function TelaPublicar({ route, navigation }: any) {
     }, 500);
     return () => clearTimeout(timer);
   }, [inicioWall, fimWall, valorTotalTurnos, transporteTotal]);
+
+  // Novo endereço cadastrado no modal: recarrega a lista e já seleciona
+  // ele para a vaga, sem perder o que já foi preenchido no wizard.
+  const novoEnderecoSalvo = async (salvo: any) => {
+    setModalEnderecos(false); setErro('');
+    try {
+      const lista = await VagaService.meusEnderecos();
+      setEnderecos(lista);
+      setEnderecosCarregados(true);
+      const novo = lista.find((e: any) => Number(e.id) === Number(salvo?.id)) || salvo;
+      setEndereco(novo);
+      setSemEndereco(false);
+      setSucesso('Endereço cadastrado e selecionado para a vaga.');
+    } catch (e: any) {
+      if (salvo?.id) { setEndereco(salvo); setSemEndereco(false); }
+      setErro(e?.message || 'Endereço salvo, mas não foi possível recarregar a lista');
+    }
+  };
 
   const aplicarTemplate = (tpl: any) => {
     const fid = Number(tpl.funcao_id) || null;
@@ -199,7 +231,7 @@ export function TelaPublicar({ route, navigation }: any) {
       return null;
     }
     if (n === 2) {
-      if (!endereco?.id) return 'Sem endereço ativo — cadastre um endereço no Perfil';
+      if (!endereco?.id) return 'Selecione o endereço da vaga (toque em Trocar endereço para escolher ou cadastrar)';
       if (valorTotalTurnos <= 0) return 'Valor do serviço deve ser maior que R$ 0';
       if (calculo && !calculo.valor_minimo_valido) {
         return calculo.mensagem_validacao
@@ -213,7 +245,7 @@ export function TelaPublicar({ route, navigation }: any) {
   const avancar = () => {
     const e = validarEtapa(etapa);
     if (e) { setErro(e); return; }
-    setErro(''); setEtapa((s) => Math.min(s + 1, 3));
+    setErro(''); setSucesso(''); setEtapa((s) => Math.min(s + 1, 3));
   };
 
   const publicar = async () => {
@@ -252,12 +284,12 @@ export function TelaPublicar({ route, navigation }: any) {
   );
 
   const rodape = (
-    <BarraInferior>
+    <BarraInferior comTabBar>
       <View style={{ flexDirection: 'row', gap: 10 }}>
         {etapa > 0 ? (
           <View style={{ flex: 1 }}>
             <AppButton title="Voltar" variant="secondary"
-              onPress={() => { setErro(''); setEtapa((s) => Math.max(s - 1, 0)); }} />
+              onPress={() => { setErro(''); setSucesso(''); setEtapa((s) => Math.max(s - 1, 0)); }} />
           </View>
         ) : null}
         <View style={{ flex: 2 }}>
@@ -334,7 +366,8 @@ export function TelaPublicar({ route, navigation }: any) {
             multiline placeholder="O que a pessoa vai fazer, requisitos, uniforme..."
             placeholderTextColor={palette.placeholder} accessibilityLabel="Descrição" />
           {campo('Quantidade de pessoas', quantidade, setQuantidade, { keyboardType: 'number-pad' })}
-          {campo('Prazo para candidatar (AAAA-MM-DD, opcional)', prazo, setPrazo, { placeholder: '2026-12-31' })}
+          <CampoData label="Prazo para candidatar (opcional)" valor={prazo}
+            onChange={setPrazo} opcional />
         </View>
       ) : null}
 
@@ -356,31 +389,28 @@ export function TelaPublicar({ route, navigation }: any) {
                   </TouchableOpacity>
                 ) : null}
               </View>
-              {campo('Data (AAAA-MM-DD)', t.data,
-                (v) => setTurnos((p) => p.map((x, xi) => xi === i ? { ...x, data: v } : x)),
-                { placeholder: '2026-12-31' })}
+              <CampoData label="Data do turno" valor={t.data} permitirPassado={editando}
+                onChange={(v) => setTurnos((p) => p.map((x, xi) => xi === i ? { ...x, data: v } : x))} />
               <View style={{ flexDirection: 'row', gap: 10 }}>
                 <View style={{ flex: 1 }}>
-                  {campo('Início (HH:MM)', t.hora_inicio,
-                    (v) => setTurnos((p) => p.map((x, xi) => xi === i ? { ...x, hora_inicio: v } : x)),
-                    { placeholder: '18:00' })}
+                  <CampoHora label="Hora de início" valor={t.hora_inicio}
+                    onChange={(v) => setTurnos((p) => p.map((x, xi) => xi === i ? { ...x, hora_inicio: v } : x))} />
                 </View>
                 <View style={{ flex: 1 }}>
-                  {campo('Fim (HH:MM)', t.hora_fim,
-                    (v) => setTurnos((p) => p.map((x, xi) => xi === i ? { ...x, hora_fim: v } : x)),
-                    { placeholder: '23:00' })}
+                  <CampoHora label="Hora de fim" valor={t.hora_fim}
+                    onChange={(v) => setTurnos((p) => p.map((x, xi) => xi === i ? { ...x, hora_fim: v } : x))} />
                 </View>
               </View>
               <View style={{ flexDirection: 'row', gap: 10 }}>
                 <View style={{ flex: 1 }}>
                   {campo('Serviço (R$)', t.valor_servico,
-                    (v) => setTurnos((p) => p.map((x, xi) => xi === i ? { ...x, valor_servico: v } : x)),
-                    { placeholder: '150,00', keyboardType: 'decimal-pad' })}
+                    (v) => setTurnos((p) => p.map((x, xi) => xi === i ? { ...x, valor_servico: mascaraMoeda(v) } : x)),
+                    { placeholder: '0,00', keyboardType: 'number-pad' })}
                 </View>
                 <View style={{ flex: 1 }}>
                   {campo('Transporte (R$)', t.valor_transporte,
-                    (v) => setTurnos((p) => p.map((x, xi) => xi === i ? { ...x, valor_transporte: v } : x)),
-                    { placeholder: '15,00', keyboardType: 'decimal-pad' })}
+                    (v) => setTurnos((p) => p.map((x, xi) => xi === i ? { ...x, valor_transporte: mascaraMoeda(v) } : x)),
+                    { placeholder: '0,00', keyboardType: 'number-pad' })}
                 </View>
               </View>
             </View>
@@ -399,23 +429,29 @@ export function TelaPublicar({ route, navigation }: any) {
           <View style={styles.card}>
             <Text style={styles.label}>Endereço da vaga</Text>
             {endereco?.id ? (
-              <Text style={styles.bodySmall}>
-                {endereco.endereco_completo
-                  || [endereco.logradouro, endereco.numero, endereco.bairro, endereco.cidade_nome]
-                    .filter(Boolean).join(', ')
-                  || `Endereço #${endereco.id}`}
-              </Text>
-            ) : semEndereco ? (
-              <>
-                <Text style={styles.bodySmall}>
-                  Você não tem endereço ativo. Cadastre um endereço no Perfil para publicar a vaga.
+              <TouchableOpacity accessibilityRole="button"
+                accessibilityLabel={`Endereço selecionado ${endereco.apelido || ''} ${enderecoTexto(endereco)}. Toque para trocar`}
+                onPress={() => setModalEnderecos(true)}
+                style={{
+                  borderWidth: 2, borderColor: palette.border,
+                  backgroundColor: palette.accent, padding: 12, marginBottom: 12,
+                }}>
+                <Text style={[styles.bodySmall, { fontWeight: '900', color: '#000000' }]}>
+                  {endereco.apelido || 'Endereço'}{endereco.ativo ? ' • ativo' : ''} • selecionado
                 </Text>
-                <View style={{ marginTop: 12 }}>
-                  <AppButton title="Ir para o Perfil" variant="secondary"
-                    onPress={() => navigation.navigate('Perfil')} />
-                </View>
-              </>
-            ) : <Text style={styles.bodySmall}>Carregando endereço...</Text>}
+                <Text style={[styles.bodySmall, { color: '#000000' }]}>{enderecoTexto(endereco)}</Text>
+              </TouchableOpacity>
+            ) : semEndereco ? (
+              <Text style={[styles.bodySmall, { marginBottom: 12 }]}>
+                Você ainda não tem endereço cadastrado. Cadastre um para publicar a vaga.
+              </Text>
+            ) : (
+              <Text style={[styles.bodySmall, { marginBottom: 12 }]}>Carregando endereços...</Text>
+            )}
+            <AppButton
+              title={endereco?.id ? 'Trocar endereço' : 'Cadastrar endereço'}
+              variant="warning"
+              onPress={() => setModalEnderecos(true)} />
           </View>
           <View style={styles.card}>
             <Text style={styles.label}>Valores</Text>
@@ -449,15 +485,15 @@ export function TelaPublicar({ route, navigation }: any) {
           <Text style={[styles.body, { fontWeight: '900' }]}>{titulo}</Text>
           <Text style={[styles.bodySmall, { marginTop: 6 }]}>{descricao}</Text>
           <Text style={[styles.bodySmall, { marginTop: 10 }]}>
-            {quantidade} pessoa(s){prazo ? ` • candidatar até ${prazo}` : ''}
+            {quantidade} pessoa(s){prazo ? ` • candidatar até ${dataBR(prazo)}` : ''}
           </Text>
           {turnosValidos.map((t, i) => (
             <Text key={i} style={styles.bodySmall}>
-              {t.data} • {t.hora_inicio}–{t.hora_fim} • {formatarReais(t.valor_servico + t.valor_transporte)}
+              {dataBR(t.data)} • {t.hora_inicio}–{t.hora_fim} • {formatarReais(t.valor_servico + t.valor_transporte)}
             </Text>
           ))}
           <Text style={[styles.bodySmall, { marginTop: 10 }]}>
-            Endereço: {endereco?.endereco_completo || endereco?.cidade_nome || (endereco?.id ? `#${endereco.id}` : '—')}
+            Endereço: {enderecoTexto(endereco)}
           </Text>
           <Text style={[styles.body, { fontWeight: '900', marginTop: 10 }]}>
             Total: {formatarReais(valorTotalTurnos + transporteTotal)}
@@ -469,6 +505,14 @@ export function TelaPublicar({ route, navigation }: any) {
           ) : null}
         </View>
       ) : null}
+      <ModalEnderecosVaga
+        visivel={modalEnderecos}
+        enderecos={enderecos}
+        selecionadoId={endereco?.id ?? null}
+        primeiroEndereco={enderecosCarregados && enderecos.length === 0}
+        onSelecionar={(e) => { setEndereco(e); setSemEndereco(false); setModalEnderecos(false); }}
+        onFechar={() => setModalEnderecos(false)}
+        onNovoSalvo={novoEnderecoSalvo} />
     </TelaBase>
   );
 }

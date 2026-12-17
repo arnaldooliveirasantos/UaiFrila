@@ -153,3 +153,14 @@ export function formatarReais(v: any): string {
   if (!Number.isFinite(n)) return '—';
   return 'R$ ' + n.toFixed(2).replace('.', ',');
 }
+
+// Mascara de moeda por centavos (igual maquininha): o que a pessoa
+// digita entra pela direita. 1 -> 0,01 | 10 -> 0,10 | 1112 -> 11,12.
+// Apagar tudo volta para vazio (campo sem valor).
+export function mascaraMoeda(texto: string): string {
+  const digitos = String(texto).replace(/\D/g, '').replace(/^0+(?=\d)/, '');
+  if (!digitos) return '';
+  const centavos = digitos.padStart(3, '0');
+  const reais = centavos.slice(0, -2).replace(/\B(?=(\d{3})+(?!\d))/g, '.');
+  return `${reais},${centavos.slice(-2)}`;
+}

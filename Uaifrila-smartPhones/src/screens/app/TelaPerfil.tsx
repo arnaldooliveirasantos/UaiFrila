@@ -6,9 +6,8 @@ import { tipoDoUsuario, useAuth } from '../../context/AuthContext';
 import { TelaBase } from '../../components/TelaBase';
 import { AppButton, ErrorBox, SuccessBox } from '../../components/AppButton';
 import { Icone } from '../../components/Icone';
-import { apiFetch, apiGetPublic, apiPost, apiPut, listaDaApi } from '../../services/api';
-
-const ENDERECO_VAZIO = { apelido: '', tipo_endereco_id: 0, cep: '', logradouro: '', numero: '', bairro: '', complemento: '', cidade_id: 0 };
+import { apiFetch, apiPut, listaDaApi, mascaraMoeda } from '../../services/api';
+import { FormularioEndereco } from '../../components/FormularioEndereco';
 
 function usuarioDaResposta(resposta: any): any {
   const usuario = resposta?.usuario?.id ? resposta.usuario
@@ -25,32 +24,19 @@ export function TelaPerfil({ navigation }: any) {
   const [perfil, setPerfil] = useState<any>(null);
   const [form, setForm] = useState({ nome_completo: '', bio: '', valor_hora_base: '' });
   const [enderecos, setEnderecos] = useState<any[]>([]);
-  const [estados, setEstados] = useState<any[]>([]);
-  const [cidades, setCidades] = useState<any[]>([]);
-  const [tiposEndereco, setTiposEndereco] = useState<any[]>([]);
-  const [estadoId, setEstadoId] = useState<number | null>(null);
-  const [enderecoForm, setEnderecoForm] = useState<any>({ ...ENDERECO_VAZIO });
-  const [editandoEnderecoId, setEditandoEnderecoId] = useState<number | null>(null);
-  const [mostrarEnderecoForm, setMostrarEnderecoForm] = useState(false);
+  // null = formulario fechado; 'novo' = cadastro; objeto = edicao dele.
+  const [enderecoEditando, setEnderecoEditando] = useState<any>(null);
   const [fotoPrevia, setFotoPrevia] = useState<string | null>(null);
   const [carregando, setCarregando] = useState(true);
   const [atualizando, setAtualizando] = useState(false);
   const [salvando, setSalvando] = useState(false);
   const [salvandoFoto, setSalvandoFoto] = useState(false);
-  const [salvandoEndereco, setSalvandoEndereco] = useState(false);
-  const [buscandoCep, setBuscandoCep] = useState(false);
   const [erro, setErro] = useState('');
   const [ok, setOk] = useState('');
 
   const carregarEnderecos = useCallback(async () => {
     const lista = listaDaApi(await apiFetch('/api/enderecos/meus'), 'Meus endereços');
     setEnderecos(lista);
-    return lista;
-  }, []);
-  const carregarCidades = useCallback(async (idEstado: number) => {
-    const lista = listaDaApi(await apiGetPublic(`/api/cidades/estado/${idEstado}`), 'Cidades')
-      .filter((cidade: any) => cidade.ativa !== false && cidade.ativo !== false);
-    setCidades(lista);
     return lista;
   }, []);
   const carregar = useCallback(async (refresh = false) => {
@@ -72,13 +58,6 @@ export function TelaPerfil({ navigation }: any) {
       erros.push(e?.message || 'Não foi possível carregar o perfil');
     }
     try { await carregarEnderecos(); } catch (e: any) { erros.push(e?.message || 'Não foi possível carregar seus endereços'); }
-    try {
-      const [estadosResposta, tiposResposta] = await Promise.all([apiGetPublic('/api/estados/ativos'), apiGetPublic('/api/tipos-endereco')]);
-      setEstados(listaDaApi(estadosResposta, 'Estados').filter((estado: any) => estado.ativo !== false));
-      setTiposEndereco(listaDaApi(tiposResposta, 'Tipos de endereço'));
-    } catch (e: any) {
-      erros.push(e?.message || 'Não foi possível carregar estados e tipos de endereço');
-    }
     setErro(erros.join('\n'));
     setCarregando(false);
     setAtualizando(false);
@@ -119,7 +98,7 @@ export function TelaPerfil({ navigation }: any) {
     if (!perfil?.id) return;
     const nome = form.nome_completo.trim();
     if (!nome) { setErro('Informe seu nome completo'); return; }
-    const valorHoraTexto = form.valor_hora_base.trim().replace(',', '.');
+    const valorHoraTexto = form.valor_hora_base.trim().replace(/\./g, '').replace(',', '.');
     const valorHora = valorHoraTexto ? Number(valorHoraTexto) : null;
     if (valorHoraTexto && (!Number.isFinite(valorHora) || Number(valorHora) < 0)) { setErro('Valor por hora inválido'); return; }
     setSalvando(true); setErro(''); setOk('');
@@ -132,65 +111,12 @@ export function TelaPerfil({ navigation }: any) {
     finally { setSalvando(false); }
   };
 
-  const abrirNovoEndereco = () => {
-    setEditandoEnderecoId(null); setEstadoId(null); setCidades([]);
-    setEnderecoForm({ ...ENDERECO_VAZIO, tipo_endereco_id: Number(tiposEndereco[0]?.id || 0) });
-    setMostrarEnderecoForm(true);
-  };
-  const abrirEditarEndereco = async (endereco: any) => {
-    setEditandoEnderecoId(Number(endereco.id));
-    setEnderecoForm({
-      apelido: endereco.apelido || '', tipo_endereco_id: Number(endereco.tipo_endereco_id ?? endereco.tipoEnderecoId ?? 0),
-      cep: endereco.cep || '', logradouro: endereco.logradouro || '', numero: endereco.numero || '',
-      bairro: endereco.bairro || '', complemento: endereco.complemento || '', cidade_id: Number(endereco.cidade_id ?? endereco.cidadeId ?? 0),
-    });
-    setMostrarEnderecoForm(true);
-    const idEstado = Number(endereco.cidade?.estado_id ?? endereco.cidade?.estadoId ?? endereco.estado_id ?? 0) || null;
-    setEstadoId(idEstado);
-    if (idEstado) {
-      try { await carregarCidades(idEstado); } catch (e: any) { setErro(e?.message || 'Não foi possível carregar as cidades'); }
-    } else setCidades([]);
-  };
-  const selecionarEstado = async (idEstado: number) => {
-    setEstadoId(idEstado);
-    setEnderecoForm((atual: any) => ({ ...atual, cidade_id: 0 }));
-    setErro('');
-    try { await carregarCidades(idEstado); }
-    catch (e: any) { setCidades([]); setErro(e?.message || 'Não foi possível carregar as cidades'); }
-  };
-  const buscarCep = async () => {
-    const cep = String(enderecoForm.cep || '').replace(/\D/g, '');
-    if (cep.length !== 8) { setErro('Informe um CEP com 8 dígitos'); return; }
-    setBuscandoCep(true); setErro('');
-    try {
-      const resposta = await fetch(`https://viacep.com.br/ws/${cep}/json/`);
-      if (!resposta.ok) throw new Error(`ViaCEP respondeu ${resposta.status}`);
-      const dados: any = await resposta.json();
-      if (dados.erro) throw new Error('CEP não encontrado no ViaCEP');
-      setEnderecoForm((atual: any) => ({ ...atual, cep, logradouro: dados.logradouro || atual.logradouro, bairro: dados.bairro || atual.bairro, complemento: dados.complemento || atual.complemento }));
-      const estado = estados.find((item) => String(item.sigla || '').toUpperCase() === String(dados.uf || '').toUpperCase());
-      if (!estado) throw new Error('Estado do CEP não está ativo na API');
-      setEstadoId(Number(estado.id));
-      const listaCidades = await carregarCidades(Number(estado.id));
-      const cidade = listaCidades.find((item) => String(item.nome || '').toLowerCase() === String(dados.localidade || '').toLowerCase());
-      if (!cidade) throw new Error('Cidade do CEP não está ativa na API; escolha estado e cidade manualmente');
-      setEnderecoForm((atual: any) => ({ ...atual, cidade_id: Number(cidade.id) }));
-    } catch (e: any) { setErro(e?.message || 'Não foi possível consultar o CEP'); }
-    finally { setBuscandoCep(false); }
-  };
-  const salvarEndereco = async () => {
-    if (!enderecoForm.logradouro.trim()) { setErro('Logradouro obrigatório'); return; }
-    if (!enderecoForm.cidade_id) { setErro('Cidade obrigatória'); return; }
-    if (!enderecoForm.tipo_endereco_id) { setErro('Tipo de endereço obrigatório'); return; }
-    setSalvandoEndereco(true); setErro(''); setOk('');
-    try {
-      const payload = { ...enderecoForm, cep: String(enderecoForm.cep || '').replace(/\D/g, '') };
-      if (editandoEnderecoId) await apiPut(`/api/enderecos/${editandoEnderecoId}`, payload);
-      else await apiPost('/api/enderecos', { ...payload, ativo: enderecos.length === 0 });
-      await carregarEnderecos();
-      setMostrarEnderecoForm(false); setEditandoEnderecoId(null); setOk('Endereço salvo.');
-    } catch (e: any) { setErro(e?.message || 'Não foi possível salvar o endereço'); }
-    finally { setSalvandoEndereco(false); }
+  const abrirNovoEndereco = () => { setErro(''); setOk(''); setEnderecoEditando('novo'); };
+  const abrirEditarEndereco = (endereco: any) => { setErro(''); setOk(''); setEnderecoEditando(endereco); };
+  const enderecoSalvo = async () => {
+    setEnderecoEditando(null);
+    try { await carregarEnderecos(); setOk('Endereço salvo.'); }
+    catch (e: any) { setErro(e?.message || 'Endereço salvo, mas não foi possível recarregar a lista'); }
   };
   const ativarEndereco = async (endereco: any) => {
     setErro(''); setOk('');
@@ -268,7 +194,7 @@ export function TelaPerfil({ navigation }: any) {
             <Text style={styles.label}>Bio</Text>
             <TextInput style={styles.textarea} value={form.bio} onChangeText={(valor) => setForm({ ...form, bio: valor })} placeholder="Conte sua experiência" placeholderTextColor={palette.placeholder} multiline />
             <Text style={styles.label}>Valor por hora (R$)</Text>
-            <TextInput style={styles.input} value={form.valor_hora_base} onChangeText={(valor) => setForm({ ...form, valor_hora_base: valor.replace(/[^\d,]/g, '') })} placeholder="Ex: 25,00" placeholderTextColor={palette.placeholder} keyboardType="decimal-pad" />
+            <TextInput style={styles.input} value={form.valor_hora_base} onChangeText={(valor) => setForm({ ...form, valor_hora_base: mascaraMoeda(valor) })} placeholder="0,00" placeholderTextColor={palette.placeholder} keyboardType="number-pad" />
             <AppButton title="Salvar perfil" loading={salvando} onPress={salvarPerfil} />
           </View>
 
@@ -295,56 +221,14 @@ export function TelaPerfil({ navigation }: any) {
                 </View>
               </View>
             ))}
-            {mostrarEnderecoForm ? (
+            {enderecoEditando ? (
               <View style={{ marginTop: 8 }}>
-                <Text style={[styles.body, { fontWeight: '900', marginBottom: 12 }]}>{editandoEnderecoId ? 'Editar endereço' : 'Cadastrar endereço'}</Text>
-                <Text style={styles.label}>Apelido</Text>
-                <TextInput style={styles.input} value={enderecoForm.apelido} onChangeText={(valor) => setEnderecoForm({ ...enderecoForm, apelido: valor })} placeholder="Casa, Trabalho" placeholderTextColor={palette.placeholder} />
-                <Text style={styles.label}>Tipo</Text>
-                <View style={[styles.linha, { flexWrap: 'wrap', marginBottom: 12 }]}>
-                  {tiposEndereco.map((tipoEndereco: any) => (
-                    <TouchableOpacity key={String(tipoEndereco.id)} onPress={() => setEnderecoForm({ ...enderecoForm, tipo_endereco_id: Number(tipoEndereco.id) })} style={Number(enderecoForm.tipo_endereco_id) === Number(tipoEndereco.id) ? styles.chipAtivo : styles.chip} accessibilityRole="button">
-                      <Text style={Number(enderecoForm.tipo_endereco_id) === Number(tipoEndereco.id) ? styles.chipTextAtivo : styles.chipText}>{tipoEndereco.nome}</Text>
-                    </TouchableOpacity>
-                  ))}
-                </View>
-                <Text style={styles.label}>CEP</Text>
-                <View style={[styles.linha, { alignItems: 'flex-start', marginBottom: 12 }]}>
-                  <TextInput style={[styles.input, { flex: 1, marginBottom: 0 }]} value={enderecoForm.cep} onChangeText={(valor) => setEnderecoForm({ ...enderecoForm, cep: valor })} placeholder="38400-000" placeholderTextColor={palette.placeholder} keyboardType="numeric" />
-                  <TouchableOpacity onPress={buscarCep} disabled={buscandoCep} style={styles.chip} accessibilityRole="button" accessibilityLabel="Buscar CEP">
-                    {buscandoCep ? <ActivityIndicator color={palette.link} /> : <Icone nome="search" tamanho={20} cor={palette.link} />}
-                  </TouchableOpacity>
-                </View>
-                <Text style={styles.label}>Estado *</Text>
-                <View style={[styles.linha, { flexWrap: 'wrap', marginBottom: 12 }]}>
-                  {estados.map((estado: any) => (
-                    <TouchableOpacity key={String(estado.id)} onPress={() => selecionarEstado(Number(estado.id))} style={estadoId === Number(estado.id) ? styles.chipAtivo : styles.chip} accessibilityRole="button">
-                      <Text style={estadoId === Number(estado.id) ? styles.chipTextAtivo : styles.chipText}>{estado.sigla}</Text>
-                    </TouchableOpacity>
-                  ))}
-                </View>
-                <Text style={styles.label}>Cidade *</Text>
-                {cidades.length === 0 ? <Text style={[styles.bodySmall, { marginBottom: 12 }]}>Escolha um estado para carregar as cidades.</Text> : (
-                  <View style={[styles.linha, { flexWrap: 'wrap', marginBottom: 12 }]}>
-                    {cidades.map((cidade: any) => (
-                      <TouchableOpacity key={String(cidade.id)} onPress={() => setEnderecoForm({ ...enderecoForm, cidade_id: Number(cidade.id) })} style={Number(enderecoForm.cidade_id) === Number(cidade.id) ? styles.chipAtivo : styles.chip} accessibilityRole="button">
-                        <Text style={Number(enderecoForm.cidade_id) === Number(cidade.id) ? styles.chipTextAtivo : styles.chipText}>{cidade.nome}</Text>
-                      </TouchableOpacity>
-                    ))}
-                  </View>
-                )}
-                <Text style={styles.label}>Logradouro *</Text>
-                <TextInput style={styles.input} value={enderecoForm.logradouro} onChangeText={(valor) => setEnderecoForm({ ...enderecoForm, logradouro: valor })} placeholder="Rua / Avenida" placeholderTextColor={palette.placeholder} />
-                <Text style={styles.label}>Número</Text>
-                <TextInput style={styles.input} value={enderecoForm.numero} onChangeText={(valor) => setEnderecoForm({ ...enderecoForm, numero: valor })} placeholder="Número" placeholderTextColor={palette.placeholder} />
-                <Text style={styles.label}>Bairro</Text>
-                <TextInput style={styles.input} value={enderecoForm.bairro} onChangeText={(valor) => setEnderecoForm({ ...enderecoForm, bairro: valor })} placeholder="Bairro" placeholderTextColor={palette.placeholder} />
-                <Text style={styles.label}>Complemento</Text>
-                <TextInput style={styles.input} value={enderecoForm.complemento} onChangeText={(valor) => setEnderecoForm({ ...enderecoForm, complemento: valor })} placeholder="Apto, bloco" placeholderTextColor={palette.placeholder} />
-                <View style={{ gap: 10 }}>
-                  <AppButton title="Salvar endereço" loading={salvandoEndereco} onPress={salvarEndereco} />
-                  <AppButton title="Cancelar" variant="secondary" onPress={() => { setMostrarEnderecoForm(false); setEditandoEnderecoId(null); }} />
-                </View>
+                <FormularioEndereco
+                  key={enderecoEditando === 'novo' ? 'novo' : String(enderecoEditando.id)}
+                  enderecoInicial={enderecoEditando === 'novo' ? null : enderecoEditando}
+                  primeiroEndereco={enderecos.length === 0}
+                  onSalvar={enderecoSalvo}
+                  onCancelar={() => setEnderecoEditando(null)} />
               </View>
             ) : null}
           </View>

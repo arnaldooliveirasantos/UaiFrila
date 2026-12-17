@@ -11,6 +11,7 @@ import { Icone } from '../../components/Icone';
 import { formatarReais } from '../../services/api';
 import {
   VagaService, dataCurta, dataHoraCurta, horaCurta, rotuloCandidatura,
+  turnoHoraFim, turnoHoraInicio, turnoValorServico, turnoValorTransporte,
 } from '../../services/VagaService';
 
 export function TelaTrampos({ navigation }: any) {
@@ -282,13 +283,13 @@ export function TelaTrampos({ navigation }: any) {
                             <View key={String(tt.id)} style={{ marginBottom: 10 }}>
                               <View style={[styles.linha, { justifyContent: 'space-between' }]}>
                                 <Text style={[styles.bodySmall, { fontWeight: '900' }]}>
-                                  {dataCurta(tt.data)} • {horaCurta(tt.hora_inicio)}–{horaCurta(tt.hora_fim)}
+                                  {dataCurta(tt.data)} • {horaCurta(turnoHoraInicio(tt))}–{horaCurta(turnoHoraFim(tt))}
                                 </Text>
                                 <View style={styles.badge}><Text style={styles.badgeText}>{tt.status}</Text></View>
                               </View>
                               <Text style={styles.caption}>
-                                Serviço {formatarReais(tt.valor_servico)}
-                                {Number(tt.valor_transporte || 0) > 0 ? ` • Transporte ${formatarReais(tt.valor_transporte)}` : ''}
+                                Serviço {formatarReais(turnoValorServico(tt))}
+                                {turnoValorTransporte(tt) > 0 ? ` • Transporte ${formatarReais(turnoValorTransporte(tt))}` : ''}
                               </Text>
                               <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8, marginTop: 6 }}>
                                 {tst === 'AGENDADO' ? (

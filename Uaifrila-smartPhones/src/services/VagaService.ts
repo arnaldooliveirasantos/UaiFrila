@@ -23,6 +23,13 @@ export function dataHoraCurta(v: any): string {
   return d.toLocaleString('pt-BR', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' });
 }
 export function horaCurta(v: any): string { return String(v ?? '').slice(0, 5) || '—'; }
+// Turnos da vaga vêm em camelCase (Model toPublic: horaInicio,
+// valorServico...); turnos do trampo vêm crus em snake_case. Ler os
+// dois contratos num lugar só, igual ao PainelMural web.
+export const turnoHoraInicio = (t: any) => t?.horaInicio ?? t?.hora_inicio;
+export const turnoHoraFim = (t: any) => t?.horaFim ?? t?.hora_fim;
+export const turnoValorServico = (t: any) => Number(t?.valorServico ?? t?.valor_servico ?? 0);
+export const turnoValorTransporte = (t: any) => Number(t?.valorTransporte ?? t?.valor_transporte ?? 0);
 export function valorVaga(v: any): number {
   const n = Number(v?.valor_total ?? v?.valor_servico ?? v?.valor ?? 0);
   return Number.isFinite(n) ? n : 0;
@@ -139,6 +146,9 @@ export class VagaService {
     return Array.from(mapa.values());
   }
   static async templates() { return listaDaApi(await apiFetch('/api/vaga-templates'), 'Templates'); }
+  static async meusEnderecos() {
+    return listaDaApi(await apiFetch('/api/enderecos/meus'), 'Endereços');
+  }
   static async enderecoAtivo() {
     const d = await apiFetch('/api/enderecos/ativo');
     return d?.data ?? null; // null = sem endereço ativo (a tela avisa)

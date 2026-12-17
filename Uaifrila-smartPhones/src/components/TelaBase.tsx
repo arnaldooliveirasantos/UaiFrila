@@ -1,6 +1,6 @@
 import React from 'react';
 import { RefreshControl, ScrollView, Text, TouchableOpacity, View } from 'react-native';
-import { SafeAreaView } from 'react-native-safe-area-context';
+import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useTheme } from '../context/ThemeContext';
 import { Icone } from './Icone';
 
@@ -34,7 +34,18 @@ export function TelaBase({ titulo, subtitulo, navigation, voltar, atualizando, o
   );
 }
 
-export function BarraInferior({ children }: { children: React.ReactNode }) {
+// Barra fixa no rodape. paddingBottom soma o inset inferior do
+// aparelho para os botoes nao ficarem por baixo dos botoes de
+// navegacao do Android. Em tela de aba (tab bar ja acima dos botoes
+// do sistema), passar comTabBar para nao duplicar o espaco.
+export function BarraInferior({ children, comTabBar }: {
+  children: React.ReactNode; comTabBar?: boolean;
+}) {
   const { styles } = useTheme();
-  return <View style={styles.barraInferior}>{children}</View>;
+  const insets = useSafeAreaInsets();
+  return (
+    <View style={[styles.barraInferior, { paddingBottom: 12 + (comTabBar ? 0 : insets.bottom) }]}>
+      {children}
+    </View>
+  );
 }
