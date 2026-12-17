@@ -37,6 +37,8 @@ import { SlideController } from "../controllers/SlideController"; // Slides da l
 import { PixValidacaoController } from "../controllers/PixValidacaoController";
 import { RepasseController } from "../controllers/RepasseController";
 import { TrampoTurnoController } from "../controllers/TrampoTurnoController";
+import { AcaoBotaoController } from "../controllers/AcaoBotaoController";
+import { CancelarCadastroController } from "../controllers/CancelarCadastroController";
 
 import { EnderecoVagaController } from "../controllers/EnderecoVagaController";
 
@@ -86,7 +88,9 @@ export function registrarRotas(app: express.Application) {
     const pixValidacaoCtrl: any = new PixValidacaoController();
     const repasseCtrl: any = new RepasseController();
     const trampoTurnoCtrl: any = new TrampoTurnoController();
-  const controllers = { authCtrl, solicitarCtrl, validarCtrl, usuarioCtrl, vagaCtrl, vagaTurnoCtrl, cidadeCtrl, estadoCtrl, enderecoCtrl, enderecoVagaCtrl, candidaturaCtrl, trampoCtrl, transacaoCtrl, avaliacaoCtrl, paisCtrl, tipoUsuarioCtrl, statusUsuarioCtrl, funcaoCtrl, tipoEnderecoCtrl, variavelCtrl, expansaoCtrl, permissaoCtrl, ganhosCtrl, categoriaFuncaoCtrl, usuarioFuncaoCtrl, usuarioPixCtrl, conversaCtrl, mensagemCtrl, notificacaoCtrl, vagaTemplateCtrl, pagamentoCtrl, provedorPagamentoCtrl, slideCtrl, pixValidacaoCtrl, repasseCtrl, trampoTurnoCtrl };
+    const acaoBotaoCtrl: any = new AcaoBotaoController();
+    const cancelarCadastroCtrl: any = new CancelarCadastroController();
+  const controllers = { authCtrl, solicitarCtrl, validarCtrl, usuarioCtrl, vagaCtrl, vagaTurnoCtrl, cidadeCtrl, estadoCtrl, enderecoCtrl, enderecoVagaCtrl, candidaturaCtrl, trampoCtrl, transacaoCtrl, avaliacaoCtrl, paisCtrl, tipoUsuarioCtrl, statusUsuarioCtrl, funcaoCtrl, tipoEnderecoCtrl, variavelCtrl, expansaoCtrl, permissaoCtrl, ganhosCtrl, categoriaFuncaoCtrl, usuarioFuncaoCtrl, usuarioPixCtrl, conversaCtrl, mensagemCtrl, notificacaoCtrl, vagaTemplateCtrl, pagamentoCtrl, provedorPagamentoCtrl, slideCtrl, pixValidacaoCtrl, repasseCtrl, trampoTurnoCtrl, acaoBotaoCtrl, cancelarCadastroCtrl };
   registrarRotasAntesDoAuthGlobal(app, controllers);
   app.use("/api", authMiddleware);
   registrarRotasProtegidas(app, controllers);

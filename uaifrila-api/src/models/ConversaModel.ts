@@ -9,8 +9,29 @@ export class ConversaModel extends BaseModel {
   @Column({ name: "ultima_mensagem_at", type: "timestamp" })
   ultimaMensagemAt?: Date;
   @Column({ name: "criado_em", type: "timestamp" }) createdAt?: Date;
+  // Campos de leitura do chat (vem do JOIN em listarPorUsuario, nao sao
+  // colunas da tabela): quem e a outra pessoa, titulo da vaga, ultima
+  // mensagem e quantas nao lidas — para lista do chat no site e no app.
+  outroId?: number;
+  outroNome?: string;
+  outroFoto?: string;
+  trampoTitulo?: string;
+  ultimaMensagemTexto?: string;
+  naoLidas?: number;
   constructor(data?: any) {
     super();
     this.fill(data);
+  }
+  toPublic(): any {
+    const base = super.toPublic();
+    return {
+      ...base,
+      outro_id: this.outroId ?? null,
+      outro_nome: this.outroNome ?? null,
+      outro_foto: this.outroFoto ?? null,
+      trampo_titulo: this.trampoTitulo ?? null,
+      ultima_mensagem_texto: this.ultimaMensagemTexto ?? null,
+      nao_lidas: Number(this.naoLidas ?? 0),
+    };
   }
 }

@@ -8,7 +8,7 @@ import { authMiddleware, optionalAuthMiddleware } from "../middlewares/authMiddl
 // vagas abertas, slides, tipos-usuario). A ordem importa: o Express
 // casa a primeira rota que bate.
 export function registrarRotasAntesDoAuthGlobal(app: express.Application, c: any) {
-  const { authCtrl, solicitarCtrl, validarCtrl, usuarioCtrl, vagaCtrl, vagaTurnoCtrl, cidadeCtrl, estadoCtrl, enderecoCtrl, enderecoVagaCtrl, candidaturaCtrl, trampoCtrl, transacaoCtrl, avaliacaoCtrl, paisCtrl, tipoUsuarioCtrl, statusUsuarioCtrl, funcaoCtrl, tipoEnderecoCtrl, variavelCtrl, expansaoCtrl, permissaoCtrl, ganhosCtrl, categoriaFuncaoCtrl, usuarioFuncaoCtrl, usuarioPixCtrl, conversaCtrl, mensagemCtrl, notificacaoCtrl, vagaTemplateCtrl, pagamentoCtrl, provedorPagamentoCtrl, slideCtrl, pixValidacaoCtrl, repasseCtrl, trampoTurnoCtrl } = c;
+  const { authCtrl, solicitarCtrl, validarCtrl, usuarioCtrl, vagaCtrl, vagaTurnoCtrl, cidadeCtrl, estadoCtrl, enderecoCtrl, enderecoVagaCtrl, candidaturaCtrl, trampoCtrl, transacaoCtrl, avaliacaoCtrl, paisCtrl, tipoUsuarioCtrl, statusUsuarioCtrl, funcaoCtrl, tipoEnderecoCtrl, variavelCtrl, expansaoCtrl, permissaoCtrl, ganhosCtrl, categoriaFuncaoCtrl, usuarioFuncaoCtrl, usuarioPixCtrl, conversaCtrl, mensagemCtrl, notificacaoCtrl, vagaTemplateCtrl, pagamentoCtrl, provedorPagamentoCtrl, slideCtrl, pixValidacaoCtrl, repasseCtrl, trampoTurnoCtrl, acaoBotaoCtrl, cancelarCadastroCtrl } = c;
     app.post("/api/auth/register", (req, res) =>
       authCtrl.register(req, res),
     );
@@ -28,6 +28,11 @@ export function registrarRotasAntesDoAuthGlobal(app: express.Application, c: any
     );
     app.post("/api/auth/reenviar-codigo", (req, res) =>
       solicitarCtrl.reenviarCodigo(req, res),
+    );
+    // Cancelar cadastro pendente: controller existia sem rota registrada
+    // (web e app chamavam e recebiam 404). Publico, valida email+codigo.
+    app.post("/api/auth/cancelar-cadastro", (req, res) =>
+      cancelarCadastroCtrl.cancelarCadastro(req, res),
     );
 
     // Pagamento (gross-up, escrow, reembolso). Webhook é PÚBLICO: assinatura HMAC validada no service.
@@ -104,6 +109,18 @@ export function registrarRotasAntesDoAuthGlobal(app: express.Application, c: any
       "/api/admin/slides/:id",
       authMiddleware,
       (req, res) => slideCtrl.deletar(req, res),
+    );
+    // Acoes dos botoes dos slides: controller existia sem rota.
+    // Admin lista/edita; a publica (landing site/app) fica junto de /api/slides.
+    app.get(
+      "/api/admin/slides/acoes",
+      authMiddleware,
+      (req, res) => acaoBotaoCtrl.listarAdmin(req, res),
+    );
+    app.put(
+      "/api/admin/slides/acoes/:id",
+      authMiddleware,
+      (req, res) => acaoBotaoCtrl.atualizar(req, res),
     );
     // Pix de terceiro: confirmação por e-mail (token 6 dígitos).
     app.post(
@@ -207,6 +224,9 @@ export function registrarRotasAntesDoAuthGlobal(app: express.Application, c: any
 
     // Slides da landing (PUBLICO): a landing do site e a tela inicial do app
     // leem sem token, antes do login e do cadastro. ?origem=site | app
+    app.get("/api/slides/acoes", (req, res) =>
+      acaoBotaoCtrl.listarPublicas(req, res),
+    );
     app.get("/api/slides", (req, res) =>
       slideCtrl.listarPublicos(req, res),
     );

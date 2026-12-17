@@ -10,6 +10,7 @@ export default function Login({ onLogin }: { onLogin?: (usuario: any) => void })
   const [etapa, setEtapa] = useState<'email' | 'codigo'>('email');
   const [carregando, setCarregando] = useState(false);
   const [erro, setErro] = useState('');
+  const [codigoDebug, setCodigoDebug] = useState('');
   const [codigoDaUrl, setCodigoDaUrl] = useState('');
   const [autoValidarDoLink, setAutoValidarDoLink] = useState(false);
 
@@ -19,28 +20,31 @@ export default function Login({ onLogin }: { onLogin?: (usuario: any) => void })
       const codigoUrl = (params.get('codigo') || '').replace(/\D/g, '').slice(0, 6);
       const emailUrl = params.get('email') ? decodeURIComponent(params.get('email')!) : '';
       const tipoUrl = params.get('tipo') || 'login';
+      console.log('[Login] URL atual:', window.location.href, { codigoUrl, emailUrl, tipoUrl });
       if (codigoUrl.length === 6 && emailUrl.includes('@')) {
         setEmail(emailUrl);
         setCodigoDaUrl(codigoUrl);
         setAutoValidarDoLink(true);
         setEtapa('codigo');
+        console.log('[Login] Link detectado - indo para validação com autoValidar=true');
       }
-    } catch { /* URL sem codigo/email: segue para tela de email */ }
+    } catch (e) { console.warn('[Login] erro ao ler URL:', e); }
   }, []);
 
   const solicitarCodigo = async () => {
     if (!email.includes('@')) { setErro('E-mail inválido'); return; }
-    setCarregando(true); setErro('');
+    setCarregando(true); setErro(''); setCodigoDebug('');
     setAutoValidarDoLink(false); setCodigoDaUrl('');
     try {
       const data: any = await apiFetch('/auth/solicitar-codigo', { method: 'POST', body: JSON.stringify({ email: email.trim().toLowerCase(), tipo: 'login' }) });
+      console.log('[Login] solicitar-codigo resposta:', data);
       if (data.token) {
         const usuario = data.usuario || data.data?.usuario;
         setToken(data.token);
         if (usuario) localStorage.setItem('uaifrila_usuario', JSON.stringify(usuario));
         onLogin?.(usuario); return;
       }
-      // NUNCA exibir codigo na tela: codigo so existe no banco + e-mail do usuario.
+      if (data.codigo_debug) setCodigoDebug(data.codigo_debug);
       setEtapa('codigo');
     } catch (e: any) { setErro(e.message || 'Erro ao enviar código'); } finally { setCarregando(false); }
   };
@@ -56,7 +60,8 @@ export default function Login({ onLogin }: { onLogin?: (usuario: any) => void })
 
   if (etapa === 'codigo') {
     return (<>
-      <ValidacaoCodigo email={email} tipo="login" codigoInicial={autoValidarDoLink ? codigoDaUrl : undefined} autoValidarDoLink={autoValidarDoLink} onValidado={handleValidado} onVoltar={() => { setEtapa('email'); setAutoValidarDoLink(false); setCodigoDaUrl(''); try { window.history.replaceState({}, '', window.location.pathname); } catch {} }} />
+      {codigoDebug && !autoValidarDoLink && (<div className="mx-auto max-w-md mt-4 p-3 bg-yellow-100 border-2 border-black text-xs font-black text-center">🧪 DEV - código: {codigoDebug} (digite abaixo, não valida sozinho)</div>)}
+      <ValidacaoCodigo email={email} tipo="login" codigoInicial={autoValidarDoLink ? codigoDaUrl : undefined} autoValidarDoLink={autoValidarDoLink} onValidado={handleValidado} onVoltar={() => { setEtapa('email'); setCodigoDebug(''); setAutoValidarDoLink(false); setCodigoDaUrl(''); try { window.history.replaceState({}, '', window.location.pathname); } catch { /* limpar a URL e best-effort */ } }} />
     </>);
   }
 

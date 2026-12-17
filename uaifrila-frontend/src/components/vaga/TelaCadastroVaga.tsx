@@ -50,7 +50,7 @@ export default function TelaCadastroVaga(props: any) {
   const [carregandoFuncoes, setCarregandoFuncoes] = useState(true);
   const [templates, setTemplates] = useState<any[]>([]);
   const carregarTemplates = async () => {
-    try { const d: any = await apiFetch('/api/vaga-templates'); const lista = d?.data || d || []; setTemplates(Array.isArray(lista) ? lista : []); } catch {}
+    try { const d: any = await apiFetch('/api/vaga-templates'); const lista = d?.data || d || []; setTemplates(Array.isArray(lista) ? lista : []); } catch (e: any) { setErro(e?.message || 'Não foi possível carregar os templates de vaga'); }
   };
   const aplicarTemplate = (id: string) => {
     const tpl = templates.find((x: any) => String(x.id) === String(id));
@@ -121,7 +121,7 @@ export default function TelaCadastroVaga(props: any) {
       if (Array.isArray(lista) && lista.length) {
         setTurnos(lista.map((x: any) => ({ data: String(x.data).slice(0, 10), hora_inicio: String(x.hora_inicio).slice(0, 5), hora_fim: String(x.hora_fim).slice(0, 5), valor_servico: Number(x.valor_servico || 0), valor_transporte: Number(x.valor_transporte || 0) })));
       }
-    } catch (e: any) { console.warn('[TelaCadastroVaga] Falha ao carregar turnos da vaga', e?.message); }
+    } catch (e: any) { setErro(`Não foi possível carregar os turnos da vaga: ${e?.message || 'erro'}`); }
     let enderecoId = enderecoIdMural;
     if (!enderecoId) {
       try {
@@ -129,32 +129,23 @@ export default function TelaCadastroVaga(props: any) {
         const vinc = dVinc?.data || dVinc?.enderecos || dVinc?.enderecos_vaga || dVinc || [];
         const primeiro = Array.isArray(vinc) ? vinc[0] : vinc;
         enderecoId = Number(primeiro?.endereco_id ?? primeiro?.enderecoId) || null;
-      } catch (e: any) { console.warn('[TelaCadastroVaga] Falha ao carregar vinculo endereco-vaga', e?.message); }
+      } catch (e: any) { setErro(`Não foi possível carregar o vínculo de endereço da vaga: ${e?.message || 'erro'}`); }
     }
     if (enderecoId) {
       try {
         const dEnd: any = await apiFetch(`/api/enderecos/${enderecoId}`);
         const end = dEnd?.data || dEnd?.endereco || dEnd || null;
         if (end?.id) setForm((f) => ({ ...f, enderecoId: end.id, enderecoAtivo: end }));
-      } catch (e: any) { console.warn('[TelaCadastroVaga] Falha ao carregar endereco da vaga', e?.message); }
+      } catch (e: any) { setErro(`Não foi possível carregar o endereço da vaga: ${e?.message || 'erro'}`); }
     }
   };
   const carregarEnderecoAtivoAutomatico = async () => {
     setCarregandoEnderecoAtivo(true);
     try {
-      let data: any = null;
-      try { data = await apiFetch('/api/enderecos/ativo'); } catch { try { data = await apiFetch('/api/enderecos/meus'); } catch { data = null; } }
-      let end: any = null;
-      if (data) {
-        if (data.data) end = Array.isArray(data.data) ? data.data[0] : data.data;
-        else if (data.endereco) end = data.endereco;
-        else if (Array.isArray(data)) end = data[0] || null;
-        else end = data;
-        if (Array.isArray(end)) end = end.find((e: any) => e.ativo) || end[0] || null;
-        else if (data.enderecos && Array.isArray(data.enderecos)) end = data.enderecos.find((e: any) => e.ativo) || data.enderecos[0] || null;
-      }
+      const data: any = await apiFetch('/api/enderecos/ativo');
+      const end = data?.data ?? data?.endereco ?? null;
       if (end?.id) setForm(f => ({ ...f, enderecoId: end.id, enderecoAtivo: end }));
-    } catch (e: any) { console.warn('[TelaCadastroVaga] Sem endereco ativo', e.message); } finally { setCarregandoEnderecoAtivo(false); }
+    } catch (e: any) { setErro(e?.message || 'Não foi possível carregar seu endereço ativo'); } finally { setCarregandoEnderecoAtivo(false); }
   };
   const turnosOrdenados = [...turnos].sort((a, b) => (a.data < b.data ? -1 : a.data > b.data ? 1 : a.hora_inicio < b.hora_inicio ? -1 : 1));
   const valorTotalTurnos = turnosOrdenados.reduce((s, x) => s + (Number(x.valor_servico) || 0), 0);
@@ -214,7 +205,7 @@ export default function TelaCadastroVaga(props: any) {
             carregarDadosEdicaoDaApi(Number(vagaLocal.id), enderecoIdMural);
             return;
           }
-        } catch {}
+        } catch (e: any) { setErro(`Não foi possível abrir a edição da vaga: ${e?.message || 'erro'}`); }
       }
       carregarFuncoes(); carregarTemplates(); carregarEnderecoAtivoAutomatico();
     };

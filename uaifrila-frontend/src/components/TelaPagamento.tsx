@@ -37,18 +37,20 @@ export default function TelaPagamento({ usuario, candidaturaId }: { usuario: any
   const brickCriadoPara = useRef<string>('');
   const carregar = async () => {
     setCarregando(true); setErro('');
+    const falhas: string[] = [];
     try {
-      const d = await apiFetch(`/api/pagamentos/candidatura/${candidaturaId}`).catch(() => null);
-      setPagamento(d?.pagamento || d?.data || null);
-    } catch { setPagamento(null); }
+      const d = await apiFetch(`/api/pagamentos/candidatura/${candidaturaId}`);
+      setPagamento(d?.pagamento ?? d?.data ?? null);
+    } catch (e: any) { setPagamento(null); falhas.push(`pagamento: ${e?.message || 'erro'}`); }
     try {
       const r = await apiFetch(`/api/pagamentos/candidatura/${candidaturaId}/resumo`);
-      setResumo(r?.resumo || r?.data || null);
-    } catch { setResumo(null); }
+      setResumo(r?.resumo ?? r?.data ?? null);
+    } catch (e: any) { setResumo(null); falhas.push(`resumo: ${e?.message || 'erro'}`); }
     try {
       const c = await apiFetch('/api/pagamentos/chave-publica');
-      setChave(c?.data || null);
-    } catch { setChave(null); }
+      setChave(c?.data ?? null);
+    } catch (e: any) { setChave(null); falhas.push(`chave pública: ${e?.message || 'erro'}`); }
+    if (falhas.length) setErro(`Não foi possível carregar ${falhas.join(' · ')}`);
     setCarregando(false);
   };
   useEffect(() => { if (candidaturaId) carregar(); }, [candidaturaId]);
@@ -100,7 +102,7 @@ export default function TelaPagamento({ usuario, candidaturaId }: { usuario: any
       try {
         await carregarSdk();
         if (cancelado) return;
-        if (brickCtrl.current) { try { await brickCtrl.current.unmount(); } catch {} brickCtrl.current = null; }
+        if (brickCtrl.current) { try { await brickCtrl.current.unmount(); } catch { /* unmount best-effort ao trocar/fechar */ } brickCtrl.current = null; }
         const mp = new window.MercadoPago(chave.public_key, { locale: 'pt-BR' });
         const bricks = mp.bricks();
         brickCtrl.current = await bricks.create('payment', 'paymentBrick_container', {
@@ -121,7 +123,7 @@ export default function TelaPagamento({ usuario, candidaturaId }: { usuario: any
     return () => { cancelado = true; };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [usaBrick, amountBrick, chave?.public_key, candidaturaId]);
-  useEffect(() => () => { if (brickCtrl.current) { try { brickCtrl.current.unmount(); } catch {} } }, []);
+  useEffect(() => () => { if (brickCtrl.current) { try { brickCtrl.current.unmount(); } catch { /* unmount best-effort ao sair da tela */ } } }, []);
   if (!candidaturaId) return <div className={styles.pageContainer}><div className={styles.card}><p className={styles.typography.body}>Escolha uma candidatura aceita em Meus Trampos para pagar.</p></div></div>;
   if (carregando) return <div className={styles.pageContainer}><div className={styles.card}><p className="animate-pulse">Carregando pagamento...</p></div></div>;
   const totalPix = Number(resumo?.total_pix ?? pagamento?.total_pix ?? 0);

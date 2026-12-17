@@ -90,7 +90,7 @@ export default function FotoPerfil({ usuario, onSalvo }: { usuario: any; onSalvo
     const video = videoRef.current;
     if (!video) return;
     if (video.srcObject !== streamRef.current) video.srcObject = streamRef.current;
-    video.play().catch(() => {});
+    video.play().catch(() => { /* autoplay bloqueado: usuario ve o preview ao interagir */ });
   }, [cameraAberta]);
   useEffect(() => () => { pararCamera(); }, []);
   const pararCamera = () => {

@@ -63,7 +63,7 @@ export default function PainelMeusTrampos({ usuario: usuarioProp, setTelaAtiva }
     catch (e: any) { setMsg(e.message || 'Não foi possível atualizar o turno'); } finally { setAcaoTurnoId(null); }
   };
   const carregarTurnosFechado = async (cand: any) => {
-    try { const d: any = await apiFetch(`/api/trampos/por-candidatura/${cand.id}`); setTurnosDados((p) => ({ ...p, [cand.id]: d.data || d })); } catch {}
+    try { const d: any = await apiFetch(`/api/trampos/por-candidatura/${cand.id}`); setTurnosDados((p) => ({ ...p, [cand.id]: d.data || d })); } catch (e: any) { setMsg(e?.message || 'Não foi possível recarregar os turnos'); }
   };
   const cancelarRestantes = async (cand: any) => {
     const dados = turnosDados[cand.id];
@@ -83,10 +83,14 @@ export default function PainelMeusTrampos({ usuario: usuarioProp, setTelaAtiva }
     setCarregando(true); setErro('');
     try {
       const [rv, rc] = await Promise.allSettled([apiFetch('/api/vagas/minhas'), apiFetch('/api/candidaturas/minhas')]);
+      const falhas: string[] = [];
       if (rv.status === 'fulfilled') { const d: any = rv.value; const lista = d.vagas || d.data || d || []; setVagas(Array.isArray(lista) ? lista : []); }
+      else falhas.push(`vagas publicadas: ${(rv.reason as any)?.message || 'erro'}`);
       if (rc.status === 'fulfilled') { const d: any = rc.value; const lista = d.candidaturas || d.data || d || []; setCandidaturas(Array.isArray(lista) ? lista : []); }
-      if (rv.status === 'rejected' && rc.status === 'rejected') setErro('Não foi possível carregar Meus Trampos.');
-      try { const da: any = await apiFetch('/api/avaliacoes/pendentes'); const la = da?.data || da || []; setAvaliacoesPendentes(Array.isArray(la) ? la : []); } catch {}
+      else falhas.push(`candidaturas: ${(rc.reason as any)?.message || 'erro'}`);
+      try { const da: any = await apiFetch('/api/avaliacoes/pendentes'); const la = da?.data || da || []; setAvaliacoesPendentes(Array.isArray(la) ? la : []); }
+      catch (e: any) { falhas.push(`avaliações pendentes: ${e?.message || 'erro'}`); }
+      if (falhas.length) setErro(`Não foi possível carregar ${falhas.join(' · ')}`);
     } catch (e: any) { setErro(e.message); } finally { setCarregando(false); }
   };
   useEffect(() => { carregar(); }, []);

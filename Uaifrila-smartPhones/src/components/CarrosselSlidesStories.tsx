@@ -1,223 +1,226 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { View, Text, TouchableOpacity, StyleSheet, StatusBar } from 'react-native';
+import { ActivityIndicator, ImageBackground, Text, TouchableOpacity, View } from 'react-native';
+import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useTheme } from '../context/ThemeContext';
-import { apiGetPublic } from '../services/api';
+import { apiGetPublic, listaDaApi } from '../services/api';
+import { AppButton, ErrorBox } from './AppButton';
+import { Icone } from './Icone';
 
-// TELA INICIAL DO APP = IGUAL A DO SITE (print de referencia: hom.uaifrila.com.br).
-// Layout do site, sem rolagem, tela cheia:
-//   - navbar fixa: logo + UAI FRILA + sol
-//   - barra de progresso amarela cheia na largura
-//   - badge "1 DE 4" amarelo no canto superior direito
-//   - PASSO 1 / titulo gigante / subtitulo / descricao
-//   - botao amarelo do slide + 2 setas quadradas com borda
-//   - pontinhos (ativo = pilula amarela)
-//   - barra fixa embaixo: CADASTRAR (azul) + ENTRAR (preto com borda branca)
-// O fundo segue o modo do dispositivo: escuro = azul-marinho do print,
-// claro = versao clara do mesmo layout (mesma estrutura, mesmas posicoes).
-// Sem fallback: sem slides da API, mostra erro/estado vazio, nunca slide fixo.
+// Tela inicial do app = landing do frontend web (CarrosselSlides.tsx):
+// slides de GET /api/slides?origem=app e ações do botão de
+// GET /api/slides/acoes?origem=app (tabela slide_acoes_botao, destino
+// já resolvido para o app). Sem fallback/mock: erro da API aparece na
+// tela, ação sem destino/texto deixa o botão desabilitado e destino
+// desconhecido vira erro visível (quem resolve é a TelaInicial, que
+// devolve a mensagem). Cores e respiro lateral vêm do tema
+// (useTheme/styles), igual ao restante do app.
 type Slide = {
   id: number; titulo: string; subtitulo?: string; descricao?: string;
+  imagem_url?: string; imagemUrl?: string;
   texto_botao?: string; textoBotao?: string;
   acao_botao?: string; acaoBotao?: string;
   duracao_segundos?: number; duracaoSegundos?: number;
 };
+type AcaoBotao = { chave: string; rotulo: string; icone?: string; destino: string };
 
 type Props = {
-  onAcao: (acao: string) => void;
+  // Devolve mensagem de erro se o destino não for reconhecido, ou null.
+  onAcao: (destino: string) => string | null;
   onCadastro: () => void;
   onEntrar: () => void;
 };
 
 export function CarrosselSlidesStories({ onAcao, onCadastro, onEntrar }: Props) {
-  const { isDark } = useTheme();
+  const { styles, palette, isDark, toggleTheme } = useTheme();
+  const insets = useSafeAreaInsets();
   const [slides, setSlides] = useState<Slide[]>([]);
+  const [acoes, setAcoes] = useState<Record<string, AcaoBotao>>({});
   const [ativo, setAtivo] = useState(0);
-  const [erro, setErro] = useState<string | null>(null);
-  const [acoes, setAcoes] = useState<Record<string, { destino: string; rotulo: string }>>({});
+  const [carregando, setCarregando] = useState(true);
+  const [erro, setErro] = useState('');
+  const [erroAcoes, setErroAcoes] = useState('');
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   useEffect(() => {
     let vivo = true;
+    apiGetPublic('/api/slides?origem=app')
+      .then((d: any) => {
+        const lista = listaDaApi(d, 'Slides da tela inicial');
+        if (vivo) { setSlides(lista); setAtivo(0); }
+      })
+      .catch((e: any) => { if (vivo) setErro(e?.message || 'Não foi possível carregar os slides'); })
+      .finally(() => { if (vivo) setCarregando(false); });
     apiGetPublic('/api/slides/acoes?origem=app')
       .then((d: any) => {
-        const lista = Array.isArray(d?.data) ? d.data : [];
+        const lista = listaDaApi(d, 'Ações dos slides');
         if (!vivo) return;
-        const mapa: Record<string, { destino: string; rotulo: string }> = {};
+        const mapa: Record<string, AcaoBotao> = {};
         lista.forEach((a: any) => { if (a?.chave) mapa[a.chave] = a; });
         setAcoes(mapa);
       })
-      .catch(() => { /* a chave vira o destino legado */ });
-    apiGetPublic('/api/slides?origem=app')
-      .then((d: any) => {
-        const lista = Array.isArray(d?.data) ? d.data : [];
-        if (vivo) { setSlides(lista); setAtivo(0); }
-      })
-      .catch((e: any) => { if (vivo) setErro(e?.message || 'Não foi possível carregar os slides'); });
+      .catch((e: any) => { if (vivo) setErroAcoes(e?.message || 'Não foi possível carregar as ações dos slides'); });
     return () => { vivo = false; };
   }, []);
 
+  const atual = slides[ativo];
+  // Igual ao web: duração fora de 3–15s não inventa tempo; sem avanço automático.
   const duracao = (() => {
-    const d = Number(slides[ativo]?.duracao_segundos ?? slides[ativo]?.duracaoSegundos ?? 5);
-    return Number.isFinite(d) && d >= 3 && d <= 15 ? d : 5;
+    const d = Number(atual?.duracao_segundos ?? atual?.duracaoSegundos);
+    return Number.isFinite(d) && d >= 3 && d <= 15 ? d : null;
   })();
 
   useEffect(() => {
-    if (!slides.length) return;
-    if (timer.current) clearTimeout(timer.current);
+    if (!slides.length || duracao === null) return;
     timer.current = setTimeout(() => setAtivo((a) => (a + 1) % slides.length), duracao * 1000);
     return () => { if (timer.current) clearTimeout(timer.current); };
   }, [slides.length, ativo, duracao]);
 
-  const total = slides.length;
-  const s = slides[ativo];
-  const acao = s ? (s.acao_botao ?? s.acaoBotao ?? 'cadastro-freela') : 'cadastro-freela';
-  const destino = acoes[acao]?.destino || acao;
-  const textoBotao = s ? (s.texto_botao ?? s.textoBotao ?? acoes[acao]?.rotulo ?? 'Começar') : 'Começar';
-  const ir = (delta: number) => { if (total) setAtivo((a) => (a + delta + total) % total); };
+  const ir = (delta: number) => {
+    if (slides.length) setAtivo((a) => (a + delta + slides.length) % slides.length);
+  };
 
-  // Paleta da landing: igual ao site. Escuro = o print (azul-marinho).
-  const P = isDark
-    ? { bg: '#0A2458', navbar: '#050D24', grade: 'rgba(255,255,255,0.07)', texto: '#FFFFFF', subtitulo: '#FFFFFF', descricao: 'rgba(255,255,255,0.92)', amarelo: '#FFC700', faixa: '#9CA3AF', setaBorda: '#FFFFFF', setaTexto: '#FFFFFF', barraFundo: '#050D24' }
-    : { bg: '#EAF2FF', navbar: '#FFFFFF', grade: 'rgba(10,36,88,0.08)', texto: '#0A2458', subtitulo: '#0A2458', descricao: '#33415C', amarelo: '#FFC700', faixa: '#C7D2E8', setaBorda: '#0A2458', setaTexto: '#0A2458', barraFundo: '#FFFFFF' };
+  const acaoAtual = atual?.acao_botao ?? atual?.acaoBotao;
+  const destinoAtual = acaoAtual ? acoes[acaoAtual]?.destino : undefined;
+  const textoBotao = atual?.texto_botao ?? atual?.textoBotao
+    ?? (acaoAtual ? acoes[acaoAtual]?.rotulo : undefined);
+  const botaoDisponivel = Boolean(destinoAtual && textoBotao);
 
-  const linhasGrade = Array.from({ length: 12 });
+  const tocarAcao = () => {
+    if (!destinoAtual) {
+      setErroAcoes(`Ação do slide não encontrada: ${acaoAtual || '(sem ação)'}`);
+      return;
+    }
+    const problema = onAcao(destinoAtual);
+    if (problema) setErroAcoes(problema);
+  };
 
-  return (
-    <View style={[local.tela, { backgroundColor: P.bg }]}>
-      <StatusBar barStyle={isDark ? 'light-content' : 'dark-content'} backgroundColor={P.navbar} />
-      {/* Grade de fundo igual a do site */}
-      <View pointerEvents="none" style={local.grade}>
-        <View style={local.gradeLinhas}>
-          {linhasGrade.map((_, i) => (
-            <View key={'v' + i} style={[local.linhaV, { borderLeftColor: P.grade }]} />
-          ))}
-        </View>
-        <View style={local.gradeLinhasH}>
-          {linhasGrade.map((_, i) => (
-            <View key={'h' + i} style={[local.linhaH, { borderTopColor: P.grade }]} />
-          ))}
+  const img = atual?.imagem_url ?? atual?.imagemUrl;
+
+  const conteudo = (
+    <View style={{ flex: 1, paddingHorizontal: 20, paddingTop: 16, paddingBottom: 20, justifyContent: 'space-between' }}>
+      <View style={{ alignItems: 'flex-end' }}>
+        <View style={styles.badge}>
+          <Text style={styles.badgeText}>{slides.length ? `${ativo + 1} DE ${slides.length}` : '—'}</Text>
         </View>
       </View>
 
-      {/* NAVBAR — igual ao site: logo + UAI FRILA + sol */}
-      <View style={[local.navbar, { backgroundColor: P.navbar }]}>
-        <View style={local.logoLinha}>
-          <View style={local.logoBox}>
-            <Text style={local.logoF}>f</Text>
-            <Text style={local.logoPonto}>•</Text>
+      <View>
+        {carregando ? (
+          <View style={{ alignItems: 'flex-start', gap: 12 }}>
+            <ActivityIndicator color={palette.accent} />
+            <Text style={styles.body}>Carregando slides…</Text>
           </View>
-          <Text style={[local.logoTexto, { color: isDark ? '#FFFFFF' : '#0A2458' }]}>UAI FRILA</Text>
-        </View>
-        <Text style={local.sol}>☀️</Text>
-      </View>
-
-      {/* Barra de progresso do slide atual */}
-      <View style={[local.faixa, { backgroundColor: P.faixa }]}>
-        {total > 0 && <View style={[local.faixaPreenchida, { width: `${((ativo + 1) / total) * 100}%` }]} />}
-      </View>
-
-      {/* Conteúdo — ocupa o resto e empurra os botões para baixo */}
-      <View style={local.conteudo}>
-        <View style={local.badgeLinha}>
-          <View style={local.badge}>
-            <Text style={local.badgeTexto}>{total > 0 ? `${ativo + 1} DE ${total}` : '—'}</Text>
-          </View>
-        </View>
-
-        {erro ? (
+        ) : erro ? (
           <View>
-            <Text style={[local.passo, { color: P.amarelo }]}>ERRO</Text>
-            <Text style={[local.titulo, { color: P.texto }]}>Não carregou</Text>
-            <Text style={[local.descricao, { color: P.descricao }]}>{erro}</Text>
+            <Text style={[styles.caption, { color: palette.danger }]}>ERRO</Text>
+            <Text style={styles.title}>Slides indisponíveis</Text>
+            <ErrorBox msg={erro} />
           </View>
-        ) : !s ? (
+        ) : !atual ? (
           <View>
-            <Text style={[local.passo, { color: P.amarelo }]}>UAI FRILA</Text>
-            <Text style={[local.titulo, { color: P.texto }]}>Carregando…</Text>
+            <Text style={styles.title}>Nenhum slide cadastrado</Text>
+            <Text style={styles.subtitle}>Crie um slide no painel admin para a tela inicial aparecer aqui.</Text>
           </View>
         ) : (
           <View>
-            <Text style={[local.passo, { color: P.amarelo }]}>PASSO {ativo + 1}</Text>
-            <Text style={[local.titulo, { color: P.texto }]}>{s.titulo}</Text>
-            {!!s.subtitulo && <Text style={[local.subtitulo, { color: P.subtitulo }]}>{s.subtitulo}</Text>}
-            {!!s.descricao && <Text style={[local.descricao, { color: P.descricao }]}>{s.descricao}</Text>}
+            <Text style={[styles.caption, { color: palette.accent }]}>PASSO {ativo + 1}</Text>
+            <Text style={[styles.title, { fontSize: 40, lineHeight: 44 }]}>{atual.titulo}</Text>
+            {!!atual.subtitulo && (
+              <Text style={[styles.subtitle, { fontSize: 20, fontWeight: '800' }]}>{atual.subtitulo}</Text>
+            )}
+            {!!atual.descricao && <Text style={styles.body}>{atual.descricao}</Text>}
           </View>
         )}
-
-        <View>
-          {/* Botão amarelo do slide + setas — igual ao site */}
-          <View style={local.acaoLinha}>
-            <TouchableOpacity
-              onPress={() => { if (s) onAcao(destino); }}
-              style={local.botaoSlide}
-              disabled={!s}
-            >
-              <Text style={local.botaoSlideTexto}>{textoBotao}</Text>
-            </TouchableOpacity>
-            <TouchableOpacity onPress={() => ir(-1)} style={[local.seta, { borderColor: P.setaBorda }]}>
-              <Text style={[local.setaTexto, { color: P.setaTexto }]}>‹</Text>
-            </TouchableOpacity>
-            <TouchableOpacity onPress={() => ir(1)} style={[local.seta, { borderColor: P.setaBorda }]}>
-              <Text style={[local.setaTexto, { color: P.setaTexto }]}>›</Text>
-            </TouchableOpacity>
+        {!!erroAcoes && (
+          <View style={{ marginTop: 12 }}>
+            <ErrorBox msg={`Ações do slide indisponíveis: ${erroAcoes}`} />
           </View>
-          {/* Pontinhos */}
-          <View style={local.pontos}>
-            {slides.map((x, i) => (
-              <View key={x.id} style={i === ativo ? local.pontoAtivo : local.ponto} />
-            ))}
-          </View>
-        </View>
+        )}
       </View>
 
-      {/* Barra fixa embaixo — CADASTRAR / ENTRAR, igual ao site */}
-      <View style={[local.barraBaixo, { backgroundColor: P.barraFundo }]}>
-        <TouchableOpacity onPress={onCadastro} style={local.botaoCadastrar}>
-          <Text style={local.botaoCadastrarTexto}>CADASTRAR</Text>
-        </TouchableOpacity>
-        <TouchableOpacity onPress={onEntrar} style={local.botaoEntrar}>
-          <Text style={local.botaoEntrarTexto}>ENTRAR</Text>
-        </TouchableOpacity>
+      <View>
+        <View style={{ flexDirection: 'row', alignItems: 'center', gap: 12, marginBottom: 16 }}>
+          <TouchableOpacity
+            accessibilityRole="button"
+            accessibilityLabel={textoBotao || 'Ação indisponível'}
+            disabled={!botaoDisponivel}
+            onPress={tocarAcao}
+            style={[styles.buttonWarning, { paddingVertical: 16, paddingHorizontal: 20 }, !botaoDisponivel ? { opacity: 0.55 } : null]}>
+            <Text style={styles.buttonWarningText}>{textoBotao || 'Ação indisponível'}</Text>
+          </TouchableOpacity>
+          <TouchableOpacity
+            accessibilityRole="button" accessibilityLabel="Slide anterior"
+            disabled={!slides.length} onPress={() => ir(-1)}
+            style={[styles.chip, { width: 52, height: 52, alignItems: 'center', justifyContent: 'center' }]}>
+            <Icone nome="chevron-left" tamanho={24} />
+          </TouchableOpacity>
+          <TouchableOpacity
+            accessibilityRole="button" accessibilityLabel="Próximo slide"
+            disabled={!slides.length} onPress={() => ir(1)}
+            style={[styles.chip, { width: 52, height: 52, alignItems: 'center', justifyContent: 'center' }]}>
+            <Icone nome="chevron-right" tamanho={24} />
+          </TouchableOpacity>
+        </View>
+        <View style={{ flexDirection: 'row', gap: 10, alignItems: 'center' }}>
+          {slides.map((s, i) => (
+            <TouchableOpacity
+              key={s.id} accessibilityRole="button" accessibilityLabel={`Slide ${i + 1}`}
+              onPress={() => setAtivo(i)}
+              style={{
+                width: i === ativo ? 36 : 12, height: 12, borderRadius: 6,
+                backgroundColor: i === ativo ? palette.accent : palette.tracoInativo,
+              }} />
+          ))}
+        </View>
       </View>
     </View>
   );
-}
 
-const local = StyleSheet.create({
-  tela: { flex: 1 },
-  grade: { ...StyleSheet.absoluteFillObject },
-  gradeLinhas: { ...StyleSheet.absoluteFillObject, flexDirection: 'row', justifyContent: 'space-around' },
-  linhaV: { flex: 1, borderLeftWidth: 1 },
-  gradeLinhasH: { ...StyleSheet.absoluteFillObject, justifyContent: 'space-around' },
-  linhaH: { height: 1, borderTopWidth: 1 },
-  navbar: { height: 64, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', paddingHorizontal: 16 },
-  logoLinha: { flexDirection: 'row', alignItems: 'center', gap: 10 },
-  logoBox: { width: 44, height: 44, backgroundColor: '#000000', alignItems: 'center', justifyContent: 'center', flexDirection: 'row' },
-  logoF: { color: '#FFC700', fontWeight: '900', fontSize: 30, lineHeight: 32 },
-  logoPonto: { color: '#E53935', fontWeight: '900', fontSize: 20, lineHeight: 22 },
-  logoTexto: { fontWeight: '900', fontSize: 24, letterSpacing: -0.5 },
-  sol: { fontSize: 28 },
-  faixa: { height: 8, width: '100%' },
-  faixaPreenchida: { height: 8, backgroundColor: '#FFC700' },
-  conteudo: { flex: 1, paddingHorizontal: 20, paddingTop: 16, paddingBottom: 20, justifyContent: 'space-between' },
-  badgeLinha: { alignItems: 'flex-end' },
-  badge: { backgroundColor: '#FFC700', borderWidth: 2, borderColor: '#000000', paddingHorizontal: 12, paddingVertical: 8 },
-  badgeTexto: { color: '#000000', fontWeight: '900', fontSize: 14, letterSpacing: 1 },
-  passo: { fontSize: 14, fontWeight: '900', letterSpacing: 2, marginBottom: 10 },
-  titulo: { fontSize: 44, fontWeight: '900', textTransform: 'uppercase', lineHeight: 48, letterSpacing: -0.5 },
-  subtitulo: { fontSize: 22, fontWeight: '800', marginTop: 12, lineHeight: 28 },
-  descricao: { fontSize: 17, fontWeight: '500', marginTop: 12, lineHeight: 25 },
-  acaoLinha: { flexDirection: 'row', alignItems: 'center', gap: 12, marginBottom: 20 },
-  botaoSlide: { backgroundColor: '#FFC700', borderWidth: 2, borderColor: '#000000', paddingVertical: 16, paddingHorizontal: 20, shadowColor: '#000', shadowOffset: { width: 6, height: 6 }, shadowOpacity: 1, shadowRadius: 0, elevation: 4 },
-  botaoSlideTexto: { color: '#000000', fontWeight: '900', fontSize: 15, textTransform: 'uppercase' },
-  seta: { width: 56, height: 56, borderWidth: 2, alignItems: 'center', justifyContent: 'center' },
-  setaTexto: { fontSize: 26, fontWeight: '900', lineHeight: 28 },
-  pontos: { flexDirection: 'row', gap: 10, alignItems: 'center' },
-  pontoAtivo: { width: 36, height: 12, borderRadius: 6, backgroundColor: '#FFC700' },
-  ponto: { width: 12, height: 12, borderRadius: 6, backgroundColor: '#9CA3AF' },
-  barraBaixo: { flexDirection: 'row', gap: 12, paddingHorizontal: 16, paddingVertical: 14 },
-  botaoCadastrar: { flex: 1, height: 64, backgroundColor: '#0066FF', alignItems: 'center', justifyContent: 'center' },
-  botaoCadastrarTexto: { color: '#FFFFFF', fontWeight: '900', fontSize: 16, letterSpacing: 0.5 },
-  botaoEntrar: { flex: 1, height: 64, backgroundColor: '#000000', borderWidth: 2, borderColor: '#FFFFFF', alignItems: 'center', justifyContent: 'center' },
-  botaoEntrarTexto: { color: '#FFFFFF', fontWeight: '900', fontSize: 16, letterSpacing: 0.5 },
-});
+  return (
+    <SafeAreaView style={styles.screen} edges={['top', 'left', 'right']}>
+      {/* Topo: marca + alternar tema (sol/lua), com respiro lateral */}
+      <View style={{
+        flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between',
+        paddingHorizontal: 20, paddingVertical: 12,
+        borderBottomWidth: 2, borderBottomColor: palette.border, backgroundColor: palette.card,
+      }}>
+        <Text style={[styles.title, { marginBottom: 0 }]}>
+          UAI <Text style={{ color: palette.accent }}>FRILA</Text>
+        </Text>
+        <TouchableOpacity
+          accessibilityRole="button"
+          accessibilityLabel={isDark ? 'Usar tema claro' : 'Usar tema escuro'}
+          onPress={toggleTheme}
+          style={[styles.chip, { width: 48, height: 48, alignItems: 'center', justifyContent: 'center' }]}>
+          <Icone nome={isDark ? 'sun' : 'moon'} tamanho={22} />
+        </TouchableOpacity>
+      </View>
+
+      {/* Barra de progresso do slide atual */}
+      <View style={{ height: 8, backgroundColor: palette.tracoInativo }}>
+        {slides.length > 0 && (
+          <View style={{ height: 8, width: `${((ativo + 1) / slides.length) * 100}%`, backgroundColor: palette.accent }} />
+        )}
+      </View>
+
+      {img ? (
+        <ImageBackground source={{ uri: img }} style={{ flex: 1 }} resizeMode="cover">
+          <View pointerEvents="none" style={{ position: 'absolute', top: 0, left: 0, right: 0, bottom: 0, backgroundColor: palette.bg, opacity: 0.88 }} />
+          {conteudo}
+        </ImageBackground>
+      ) : (
+        <View style={{ flex: 1 }}>{conteudo}</View>
+      )}
+
+      {/* Cadastrar / Entrar fixos embaixo, com respiro lateral */}
+      <View style={[styles.barraInferior, { flexDirection: 'row', gap: 12, paddingBottom: 12 + insets.bottom }]}>
+        <View style={{ flex: 1 }}>
+          <AppButton title="Cadastrar" onPress={onCadastro} />
+        </View>
+        <View style={{ flex: 1 }}>
+          <AppButton title="Entrar" variant="secondary" onPress={onEntrar} />
+        </View>
+      </View>
+    </SafeAreaView>
+  );
+}

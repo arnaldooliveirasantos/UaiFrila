@@ -52,6 +52,7 @@ function AppContent() {
   const [emailFromUrl, setEmailFromUrl] = useState<string | null>(null);
   const [cancelarFromUrl, setCancelarFromUrl] = useState(false);
   const [carregandoSessao, setCarregandoSessao] = useState(true);
+  const [erroSessao, setErroSessao] = useState('');
 
   // ERRO DE TOKEN EM QUALQUER TELA -> LANDING (home).
   // O Api.ts dispara EVENTO_SESSAO_EXPIRADA em todo 401 de chamada
@@ -102,7 +103,14 @@ function AppContent() {
           // REFRESH com usuario logado -> MURAL (nao fica na landing).
           if (!temLinkDeCodigo) setTelaAtiva('mural');
         } else { console.warn('[App] /auth/me sem id, resposta=', data); clearAuth(); if (!temLinkDeCodigo) setTelaAtiva('home'); }
-      } catch { clearAuth(); setUsuario(null); if (!temLinkDeCodigo) setTelaAtiva('home'); } finally { setCarregandoSessao(false); }
+      } catch (e: any) {
+        if (e?.status === 401) { clearAuth(); setUsuario(null); if (!temLinkDeCodigo) setTelaAtiva('home'); }
+        else {
+          // Rede/API fora do ar nao e sessao expirada: mantem o token e avisa.
+          setErroSessao(e?.message || 'Não foi possível validar a sessão');
+          if (!temLinkDeCodigo) setTelaAtiva('home');
+        }
+      } finally { setCarregandoSessao(false); }
     })();
   }, []);
 
@@ -134,6 +142,7 @@ function AppContent() {
       {/* Landing: navbar MINIMA (logo + nome + sol/lua). Nas outras
           telas a Navbar completa continua normal. */}
       {telaAtiva === 'home' ? <NavbarLanding /> : <Navbar telaAtiva={telaAtiva} setTelaAtiva={navegar} usuario={usuario} onLogout={handleLogout} />}
+      {erroSessao && <div className="mx-4 mt-4 border-2 border-black bg-red-100 px-4 py-3 text-sm font-bold text-black">Não foi possível validar sua sessão: {erroSessao}. Recarregue a página para tentar de novo.</div>}
       {telaAtiva === 'home' && <LandingPage setTelaAtiva={navegar} />}
       {telaAtiva === 'codigoFreela' && <CodigoFreela setTelaAtiva={navegar} />}
       {telaAtiva === 'cadastro' && <CadastroUnificado onCadastro={(email?: string) => { if (email) { setEmailFromUrl(email); setTelaAtiva('validar-cadastro'); } else setTelaAtiva('login'); }} />}

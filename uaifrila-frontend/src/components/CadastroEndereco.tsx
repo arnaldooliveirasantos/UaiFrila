@@ -44,15 +44,15 @@ export default function CadastroEndereco({ onEnderecoSelecionado, modoSelecao = 
     apiGetPublic('/estados/ativos').then((d: any) => {
       const lista = d.estados || d.data || [];
       setEstados(Array.isArray(lista) ? lista.filter((s: any) => s.ativo !== false) : []);
-    }).catch(() => setEstados([]));
-    apiGetPublic('/tipos-endereco').then((d: any) => setTipos(d.tipos || d.data || [])).catch(() => {});
+    }).catch((e: any) => { setEstados([]); setErro(e?.message || 'Não foi possível carregar os estados'); });
+    apiGetPublic('/tipos-endereco').then((d: any) => setTipos(d.tipos || d.data || [])).catch((e: any) => setErro(e?.message || 'Não foi possível carregar os tipos de endereço'));
     // Mapa de cidades ativas: nomes/siglas p/ exibir na lista + resolver o estado ao editar.
     apiGetPublic('/cidades').then((d: any) => {
       const lista = d.cidades || d.data || [];
       const mapa: Record<number, any> = {};
       (Array.isArray(lista) ? lista : []).forEach((c: any) => { mapa[Number(c.id)] = c; });
       setCidadesMap(mapa);
-    }).catch(() => {});
+    }).catch((e: any) => setErro(e?.message || 'Não foi possível carregar as cidades'));
     if (semToken) return;
     carregarEnderecos();
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -66,7 +66,7 @@ export default function CadastroEndereco({ onEnderecoSelecionado, modoSelecao = 
       const lista = d.cidades || d.data || [];
       const base = Array.isArray(lista) ? lista.filter((c: any) => c.ativa !== false && c.ativo !== false) : [];
       setCidades(base);
-    }).catch(() => setCidades([]));
+    }).catch((e: any) => { setCidades([]); setErro(e?.message || 'Não foi possível carregar as cidades do estado'); });
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [estadoId]);
 

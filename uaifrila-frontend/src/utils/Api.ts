@@ -60,8 +60,10 @@ async function lerErro(res: Response, path: string) {
   try {
     const j = await res.json();
     msg = j.erro || j.message || j.error || msg;
-  } catch {}
-  return new Error(msg);
+  } catch { /* corpo nao-JSON: mantem a mensagem com o status */ }
+  const erro = new Error(msg) as Error & { status?: number };
+  erro.status = res.status;
+  return erro;
 }
 // Evento global de sessao expirada: qualquer tela do App escuta e
 // redireciona para a landing. Disparado UMA vez por rajada de 401.

@@ -29,6 +29,7 @@ export default function Navbar({ telaAtiva, setTelaAtiva, usuario, onLogout }: a
   const [tramposAtivos, setTramposAtivos] = useState<number | null>(null);
   const [ganhosMes, setGanhosMes] = useState<number | null>(null);
   const [fotoQuebrada, setFotoQuebrada] = useState(false);
+  const [erroResumo, setErroResumo] = useState('');
   // Foto do usuário: mesma validação do FotoPerfil.tsx (base64 data:image
   // válida ou URL http/https). Se não existir ou quebrar, cai para a inicial.
   const fotoUrl = (() => {
@@ -43,15 +44,15 @@ export default function Navbar({ telaAtiva, setTelaAtiva, usuario, onLogout }: a
   useEffect(() => {
     if (!usuario) { setNaoLidas(0); return; }
     let vivo = true;
-    apiFetch('/api/notificacoes/nao-lidas').then((d: any) => { if (vivo) setNaoLidas(Number(d?.data?.nao_lidas ?? d?.nao_lidas ?? 0)); }).catch(() => {});
+    apiFetch('/api/notificacoes/nao-lidas').then((d: any) => { if (vivo) setNaoLidas(Number(d?.data?.nao_lidas ?? d?.nao_lidas ?? 0)); }).catch((e: any) => { if (vivo) setErroResumo(e?.message || 'Não foi possível carregar as notificações'); });
     return () => { vivo = false; };
   }, [usuario, telaAtiva]);
 
   useEffect(() => {
     if (!usuario) { setTramposAtivos(null); setGanhosMes(null); return; }
     let vivo = true;
-    // Trampos ativos: tenta vagas (contratante) e candidaturas (freela).
-    // Endpoint que não existir/falhar só esconde o card, não quebra o menu.
+    // Trampos ativos: vagas (contratante) + candidaturas (freela), somando
+    // os dois lados. Falha de qualquer carga aparece no resumo do menu.
     const contar = (d: any): number | null => {
       const lista = Array.isArray(d?.data) ? d.data : (Array.isArray(d) ? d : null);
       if (!lista) return null;
@@ -60,13 +61,20 @@ export default function Navbar({ telaAtiva, setTelaAtiva, usuario, onLogout }: a
         return !['CONCLUIDO', 'CONCLUÍDO', 'CANCELADO', 'REJEITADO', 'FINALIZADO'].includes(s);
       }).length;
     };
-    apiFetch('/api/vagas/minhas').then((d: any) => { if (vivo) { const n = contar(d); if (n !== null) setTramposAtivos(n); } }).catch(() => {});
-    apiFetch('/api/candidaturas/minhas').then((d: any) => { if (vivo) { const n = contar(d); if (n !== null && tramposAtivos === null) setTramposAtivos(n); } }).catch(() => {});
+    Promise.all([apiFetch('/api/vagas/minhas'), apiFetch('/api/candidaturas/minhas')])
+      .then(([dv, dc]: any[]) => {
+        if (!vivo) return;
+        const nv = contar(dv); const nc = contar(dc);
+        if (nv === null || nc === null) { setErroResumo('API de trampos retornou dados incompletos'); return; }
+        setTramposAtivos(nv + nc);
+      })
+      .catch((e: any) => { if (vivo) setErroResumo(e?.message || 'Não foi possível carregar os trampos ativos'); });
     apiFetch('/api/ganhos/meus').then((d: any) => {
       if (!vivo) return;
-      const v = Number(d?.resumo?.total_liquido ?? d?.resumo?.total_bruto ?? d?.data?.total_mes ?? d?.total_mes);
-      if (!Number.isNaN(v)) setGanhosMes(v);
-    }).catch(() => {});
+      const v = Number(d?.resumo?.total_liquido);
+      if (Number.isNaN(v)) { setErroResumo('API de ganhos retornou dados incompletos'); return; }
+      setGanhosMes(v);
+    }).catch((e: any) => { if (vivo) setErroResumo(e?.message || 'Não foi possível carregar os ganhos'); });
     return () => { vivo = false; };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [usuario]);
@@ -361,6 +369,7 @@ export default function Navbar({ telaAtiva, setTelaAtiva, usuario, onLogout }: a
               {' '}· Perfil: <span className="text-green-400 font-black">{getTipo()}</span>
             </span>
             <span className="ml-auto flex items-center gap-3 text-[10px] font-black uppercase">
+              {erroResumo && <span className="text-red-300">⚠ {erroResumo}</span>}
               <button onClick={() => handleNav('notificacoes')} className="text-white hover:underline">🔔 {naoLidas} não lidas</button>
               {tramposAtivos !== null && (
                 <button onClick={() => handleNav('trampos')} className="text-white hover:underline">💼 {tramposAtivos} trampos ativos</button>

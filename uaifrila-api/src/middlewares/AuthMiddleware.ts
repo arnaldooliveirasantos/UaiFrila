@@ -28,7 +28,8 @@ export function authMiddleware(req: any, res: any, next: any) {
     caminho === "/api/auth/register" ||
     caminho === "/api/auth/solicitar-codigo" ||
     caminho === "/api/auth/validar-codigo" ||
-    caminho === "/api/auth/reenviar-codigo"
+    caminho === "/api/auth/reenviar-codigo" ||
+    caminho === "/api/auth/cancelar-cadastro"
   ) return next();
   const header = req.headers.authorization;
   if (!header)

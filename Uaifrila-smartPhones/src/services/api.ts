@@ -91,7 +91,9 @@ async function tratarResposta(res: Response): Promise<any> {
   try { json = texto ? JSON.parse(texto) : null; } catch { /* corpo nao-JSON */ }
   if (!res.ok) {
     const msg = json?.message || json?.erro || json?.error || ('HTTP ' + res.status);
-    throw new Error(String(msg));
+    const erro: any = new Error(String(msg));
+    erro.status = res.status; // igual ao frontend: tela decide pelo status (401 desloga)
+    throw erro;
   }
   return json;
 }
@@ -128,4 +130,26 @@ export async function apiFetch(path: string, init: RequestInit & { token?: strin
 
 export async function apiPost(path: string, body: any, token?: string): Promise<any> {
   return apiFetch(path, { method: 'POST', body: JSON.stringify(body ?? {}), token });
+}
+
+export async function apiPut(path: string, body: any): Promise<any> {
+  return apiFetch(path, { method: 'PUT', body: JSON.stringify(body ?? {}) });
+}
+
+export async function apiDelete(path: string): Promise<any> {
+  return apiFetch(path, { method: 'DELETE' });
+}
+
+// Resposta de lista da API: { success, data: [...] }. Fora desse
+// formato e erro visivel, nao lista vazia inventada (sem fallback).
+export function listaDaApi(d: any, contexto: string): any[] {
+  const lista = d?.data;
+  if (!Array.isArray(lista)) throw new Error(contexto + ': resposta da API fora do formato esperado');
+  return lista;
+}
+
+export function formatarReais(v: any): string {
+  const n = Number(v);
+  if (!Number.isFinite(n)) return '—';
+  return 'R$ ' + n.toFixed(2).replace('.', ',');
 }

@@ -1,0 +1,40 @@
+UaiFrila - pacote consolidado de 17/12/2026
+==========================================
+
+Este pacote junta as 7 entregas de hoje num ZIP so, com a versao FINAL
+de cada arquivo (107 arquivos). Se voce ainda nao aplicou os pacotes
+anteriores, aplique SO este e ignore os outros 7. Se ja aplicou alguns,
+extrair este por cima tambem funciona: ele sobrescreve com a versao final.
+
+Por que: 7 arquivos aparecem em mais de um pacote (App.ts, TrampoService.ts,
+authMiddleware.ts, routes/index.ts, rotasAntesDoAuthGlobal.ts, TelaChat.tsx
+e TelaCadastroVaga.tsx). Aplicar os pacotes fora de ordem regrediria
+correcoes ja feitas.
+
+O que este pacote contem (na ordem em que foi feito):
+1. SQL dos Services movido para os Repositories (API)
+2. Fallback e duplicatas removidos (frontend/workers/database)
+3. Catches silenciosos do frontend revisados
+4. Rota GET /api/trampos/por-candidatura/:id
+5. App.ts da API dividido em rotas + authMiddleware
+6. smartPhones completo (telas, menu por icones, digital/PIN)
+7. Chat no app e no frontend (+ rotas de slides/acoes e cancelar-cadastro)
+
+DEPOIS DE EXTRAIR, EXCLUIR MANUALMENTE (exclusao nao vai em ZIP):
+- uaifrila-frontend/App.tsx            (duplicata da raiz)
+- Uaifrila-smartPhones/App.tsx         (duplicata da raiz)
+- Uaifrila-smartPhones/src/screens/Carteira.tsx
+- Uaifrila-smartPhones/src/screens/ChatTrampo.tsx
+- Uaifrila-smartPhones/src/screens/DetalheTrampo.tsx
+- Uaifrila-smartPhones/src/screens/FeedTrampos.tsx
+- Uaifrila-smartPhones/src/screens/PerfilFreela.tsx
+- Uaifrila-smartPhones/src/screens/PublicarVagaPassos.tsx
+- Uaifrila-smartPhones/src/screens/app/TelasApp.tsx
+
+BANCO DE DADOS:
+- Rodar uma vez: uaifrila-database/04-SEED-VARIAVEIS-CHAT-E-LOG-JOBS.sql
+  (idempotente; cria CHAT_POLLING_MS e CAMINHO_LOG_JOBS_WORKER)
+- NAO rodar 00-CRIACAO-BANCO-NOVO-COMPLETO.sql num banco existente;
+  ele e so para banco novo (foi atualizado com as mesmas variaveis).
+
+Este LEIAME pode ser apagado depois de aplicar.

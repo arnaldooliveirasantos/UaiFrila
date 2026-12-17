@@ -1,46 +1,91 @@
 import React, { useState } from 'react';
-import { View, Text, TextInput, ScrollView, TouchableOpacity, ActivityIndicator } from 'react-native';
+import { Text, TextInput, TouchableOpacity, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { useMostrarAoArrastar } from '../hooks/useMostrarAoArrastar';
 import { useTheme } from '../../context/ThemeContext';
+import { useAuth } from '../../context/AuthContext';
+import { TelaBase } from '../../components/TelaBase';
+import { AppButton, ErrorBox, SuccessBox } from '../../components/AppButton';
 import { Logo } from '../../components/Logo';
-import { ErrorBox } from '../../components/AppButton';
 import { apiGetPublic } from '../../services/api';
 
-// Login NOVO MODELO: so e-mail. SEM botao de digital/PIN e SEM biometria
-// (removido a pedido do usuario). CTA na barra inferior fixa.
-export function TelaLogin({ navigation }: any) {
-  const { styles, theme } = useTheme();
+// Login igual ao frontend web (Login.tsx): só e-mail, sem senha.
+// POST /api/auth/solicitar-codigo { email, tipo: 'login' } e segue para
+// a tela do código de 6 dígitos. O acesso rápido por digital/PIN tem
+// tela própria (TelaBloqueio) quando já foi ativado.
+export function TelaLogin({ navigation, route }: any) {
+  const { styles, palette } = useTheme();
+  const { erroSessao } = useAuth();
   const insets = useSafeAreaInsets();
-  const { visivel, onScroll } = useMostrarAoArrastar();
-  const [email, setEmail] = useState(''); const [erro, setErro] = useState(''); const [carregando, setCarregando] = useState(false);
+  const aviso: string = route?.params?.aviso || '';
+  const [email, setEmail] = useState<string>(route?.params?.email || '');
+  const [erro, setErro] = useState('');
+  const [carregando, setCarregando] = useState(false);
+
   const enviar = async () => {
-    if (carregando) return; // toque duplo: nao dispara 2 pedidos de codigo
-    if (!email.includes('@')) { setErro('Informe um e-mail valido'); return; }
-    setCarregando(true); setErro('');
+    if (carregando) return;
+    const emailNorm = email.trim().toLowerCase();
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(emailNorm)) {
+      setErro('Informe um e-mail válido');
+      return;
+    }
+    setCarregando(true);
+    setErro('');
     try {
-      await apiGetPublic('/api/auth/solicitar-codigo', { method: 'POST', body: JSON.stringify({ email: email.trim().toLowerCase(), tipo: 'login' }) });
-      navigation.navigate('Codigo', { email: email.trim().toLowerCase(), tipo: 'login' });
-    } catch (e: any) { setErro(e.message); } finally { setCarregando(false); }
+      await apiGetPublic('/api/auth/solicitar-codigo', {
+        method: 'POST',
+        body: JSON.stringify({ email: emailNorm, tipo: 'login' }),
+      });
+      navigation.navigate('Codigo', { email: emailNorm, tipo: 'login' });
+    } catch (e: any) {
+      setErro(e?.message || 'Erro ao enviar o código');
+    } finally {
+      setCarregando(false);
+    }
   };
+
   return (
-    <View style={{ flex: 1 }}>
-      <ScrollView onScroll={onScroll} scrollEventThrottle={16} contentContainerStyle={[styles.scroll, { paddingBottom: 110 }]}>
+    <TelaBase
+      navigation={navigation}
+      voltar
+      rodape={(
+        <View style={[styles.barraInferior, { paddingBottom: 12 + insets.bottom }]}>
+          <AppButton
+            title={carregando ? 'Enviando código…' : 'Enviar código por e-mail'}
+            loading={carregando}
+            onPress={enviar}
+          />
+        </View>
+      )}>
+      <View style={{ alignItems: 'center', marginBottom: 16 }}>
         <Logo />
-        <Text style={[styles.title, { textAlign: 'center', marginTop: 12 }]}>Login — Apenas E-mail</Text>
-        <Text style={[styles.subtitle, { textAlign: 'center' }]}>Sem senha. Codigo de 6 digitos por e-mail, valido 5 min.</Text>
-        <ErrorBox msg={erro} />
-        <Text style={styles.label}>Email *</Text>
-        <TextInput style={styles.input} value={email} onChangeText={setEmail} keyboardType='email-address' autoCapitalize='none' placeholder='seu@email.com' accessibilityLabel='E-mail cadastrado' />
-        <TouchableOpacity onPress={() => navigation.navigate('Cadastro')} style={{ alignItems: 'center', marginTop: 16 }}>
-          <Text style={styles.linkText}>Nao tenho cadastro — Criar conta</Text>
-        </TouchableOpacity>
-      </ScrollView>
-      <View style={{ position: 'absolute', left: 0, right: 0, bottom: 0, paddingHorizontal: 16, paddingVertical: 12, paddingBottom: 24 + insets.bottom, borderTopWidth: 1, borderTopColor: theme.border, backgroundColor: theme.card, transform: [{ translateY: visivel ? 0 : 140 }], opacity: visivel ? 1 : 0 }} pointerEvents={visivel ? 'auto' : 'none'}>
-        <TouchableOpacity onPress={enviar} disabled={carregando} style={[styles.buttonPrimary, carregando ? { opacity: 0.6 } : null]}>
-          {carregando ? <ActivityIndicator color='#fff' /> : <Text style={styles.buttonPrimaryText}>Enviar codigo</Text>}
-        </TouchableOpacity>
       </View>
-    </View>
+      <Text style={[styles.title, { textAlign: 'center' }]}>Login — Apenas e-mail</Text>
+      <Text style={[styles.subtitle, { textAlign: 'center' }]}>
+        Sem senha. Código de 6 dígitos por e-mail, válido por 5 minutos.
+      </Text>
+      <SuccessBox msg={aviso} />
+      <ErrorBox msg={erro || erroSessao} />
+      <Text style={styles.label}>E-mail cadastrado *</Text>
+      <TextInput
+        style={styles.input}
+        value={email}
+        onChangeText={setEmail}
+        keyboardType="email-address"
+        autoCapitalize="none"
+        autoCorrect={false}
+        autoComplete="email"
+        placeholder="seu@email.com"
+        placeholderTextColor={palette.placeholder}
+        accessibilityLabel="E-mail cadastrado"
+        returnKeyType="send"
+        onSubmitEditing={enviar}
+      />
+      <TouchableOpacity
+        accessibilityRole="button"
+        onPress={() => navigation.navigate('Cadastro')}
+        style={{ alignItems: 'center', paddingVertical: 12 }}>
+        <Text style={styles.linkText}>Não tenho cadastro — Criar conta</Text>
+      </TouchableOpacity>
+    </TelaBase>
   );
 }

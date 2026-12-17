@@ -1,20 +1,28 @@
 import React from 'react';
 import { CarrosselSlidesStories } from '../../components/CarrosselSlidesStories';
 
-// Tela inicial do app = IGUAL A DO SITE (hom.uaifrila.com.br).
-// Toda a tela (navbar, progresso, slide, botoes fixos) vive no
-// CarrosselSlidesStories; aqui so resolvemos os destinos.
+// Tela inicial do app = landing do frontend web. O destino do botão do
+// slide vem da tabela slide_acoes_botao (destino_app), formato "Tela" ou
+// "Tela:parametro" — ex.: "Cadastro:FREELA", "Login". Destino que não
+// existe no app vira erro visível no carrossel; nunca assume uma rota.
+const TIPOS_CADASTRO = ['FREELA', 'CONTRATANTE', 'DUAL'];
+
 export function TelaInicial({ navigation }: any) {
-  // Destino vem da TABELA (slide_acoes_botao.destino_app), formato
-  // "Tela" ou "Tela:parametro" — ex.: "Cadastro:FREELA".
-  const irParaAcao = (destino: string) => {
-    const [tela, param] = destino.split(':');
-    if (tela === 'Cadastro') { navigation.navigate('Cadastro', param ? { tipo: param } : undefined); return; }
-    if (tela === 'Login') { navigation.navigate('Login'); return; }
-    if (destino === 'cadastro-freela') { navigation.navigate('Cadastro', { tipo: 'FREELA' }); return; }
-    if (destino === 'cadastro-contratante') { navigation.navigate('Cadastro', { tipo: 'CONTRATANTE' }); return; }
-    navigation.navigate('Login');
+  const irParaAcao = (destino: string): string | null => {
+    const [tela, param] = String(destino || '').split(':');
+    if (tela === 'Cadastro') {
+      if (!param) { navigation.navigate('Cadastro'); return null; }
+      const tipo = param.toUpperCase();
+      if (!TIPOS_CADASTRO.includes(tipo)) {
+        return `Tipo de cadastro não reconhecido no destino do slide: ${destino}`;
+      }
+      navigation.navigate('Cadastro', { tipo });
+      return null;
+    }
+    if (tela === 'Login') { navigation.navigate('Login'); return null; }
+    return `Destino de slide não reconhecido: ${destino || '(vazio)'}`;
   };
+
   return (
     <CarrosselSlidesStories
       onAcao={irParaAcao}

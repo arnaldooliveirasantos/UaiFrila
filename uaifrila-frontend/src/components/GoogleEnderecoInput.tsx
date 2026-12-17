@@ -67,10 +67,12 @@ export default function GoogleEnderecoInput({ endereco, cidade, cidadeId, lat, l
         const cidadeObj = cidades.find(c => c.nome === cidadeSelecionada);
         const viewbox = cidadeObj ? `${cidadeObj.lng! - 0.2},${cidadeObj.lat! + 0.2},${cidadeObj.lng! + 0.2},${cidadeObj.lat! - 0.2}` : '';
         const res = await fetch(`https://nominatim.openstreetmap.org/search?format=json&countrycodes=br&q=${encodeURIComponent(q + ' ' + cidadeSelecionada)}&viewbox=${viewbox}&bounded=1&limit=5`);
+        if (!res.ok) throw new Error(`Busca de endereço respondeu ${res.status}`);
         const data = await res.json();
+        setErro('');
         setSugestoes(data.map((d: any) => ({ formatted_address: d.display_name, lat: parseFloat(d.lat), lng: parseFloat(d.lon), bairro: d.display_name.split(',')[1]?.trim() })));
       }
-    } catch { setSugestoes([]); } finally { setCarregando(false); }
+    } catch (e: any) { setSugestoes([]); setErro(e?.message || 'Não foi possível buscar sugestões de endereço'); } finally { setCarregando(false); }
   };
   const selecionarSugestao = (s: any) => {
     setBusca(s.formatted_address);
