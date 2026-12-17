@@ -29,12 +29,9 @@ export default function PainelVariaveisAmbiente() {
   const [soSemDescricao, setSoSemDescricao] = useState(false);
 
   const carregar = async () => {
-    setCarregando(true);
+    setCarregando(true); setErro('');
     try {
-      let lista: any[] = [];
-      try { lista = await new VariavelService().listar(); }
-      catch { lista = await (VariavelService as any).listar(); }
-      setVariaveis(Array.isArray(lista) ? lista : []);
+      setVariaveis(await new VariavelService().listar());
     } catch (e: any) { setErro(e.message); } finally { setCarregando(false); }
   };
   useEffect(() => { carregar(); }, []);

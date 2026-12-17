@@ -1,11 +1,12 @@
 import { BaseService } from './BaseService';
 import { VagaTurnoRepository } from '../repositories/VagaTurnoRepository';
 import { VagaTurnoModel } from '../models/VagaTurnoModel';
-import { BaseRepository } from '../repositories/BaseRepository';
+import { VagaRepository } from '../repositories/VagaRepository';
 // Servico canonico dos turnos da vaga. O VagaService mantem um helper interno
 // (normalizarTurnos/salvarTurnos) com a mesma regra para nao quebrar o criar/
 // atualizar de vagas; esta classe e a fonte da verdade para os endpoints novos.
 export class VagaTurnoService extends BaseService<VagaTurnoModel> {
+  private vagaRepo = new VagaRepository();
   constructor() { super(new VagaTurnoRepository()); }
   private paraMin(h: string): number { const [a, b] = String(h).slice(0, 5).split(':').map(Number); return a * 60 + b; }
   // Normaliza + valida. Descarta turno invalido (data/hora fora do formato,
@@ -22,9 +23,9 @@ export class VagaTurnoService extends BaseService<VagaTurnoModel> {
       const atravessa = this.paraMin(hf) <= this.paraMin(hi);
       const duracao = atravessa ? (1440 - this.paraMin(hi) + this.paraMin(hf)) : (this.paraMin(hf) - this.paraMin(hi));
       if (duracao < 30 || duracao > 1440) continue;
-      const valor = Number(tu.valor_servico ?? tu.valorServico ?? tu.valor ?? 0) || 0;
+      const valor = Number(String(tu.valor_servico ?? tu.valorServico ?? tu.valor ?? 0).replace(',', '.')) || 0;
       if (valor < 0) continue;
-      const transporte = Number(tu.valor_transporte ?? tu.valorTransporte ?? 0) || 0;
+      const transporte = Number(String(tu.valor_transporte ?? tu.valorTransporte ?? 0).replace(',', '.')) || 0;
       if (transporte < 0) continue;
       out.push({ data, hora_inicio: hi, hora_fim: hf, atravessa_meia_noite: atravessa, duracao_minutos: duracao, valor_servico: valor, valor_transporte: transporte });
     }
@@ -32,10 +33,9 @@ export class VagaTurnoService extends BaseService<VagaTurnoModel> {
     return out.map((x, i) => ({ ...x, ordem: i + 1, status: 'AGENDADO' }));
   }
   private async garantirVagaExiste(vagaId: number) {
-    const pool = BaseRepository.getPool() as any;
-    const r = await pool.query(`SELECT id, contratante_id FROM vagas WHERE id = $1`, [vagaId]);
-    if (!r.rows[0]) throw new Error('Vaga não encontrada');
-    return r.rows[0];
+    const vaga = await this.vagaRepo.buscarIdEContratante(vagaId);
+    if (!vaga) throw new Error('Vaga não encontrada');
+    return vaga;
   }
   async listarPorVaga(vagaId: number): Promise<VagaTurnoModel[]> {
     await this.garantirVagaExiste(vagaId);

@@ -3,14 +3,14 @@ import { View, Text, StyleSheet } from 'react-native';
 import { useTheme } from '../context/ThemeContext';
 import { Colors } from '../theme/colors';
 export function Logo({ size = 56 }: { size?: number }) {
-  const { isDark } = useTheme();
+  const { palette } = useTheme();
   return (
     <View style={{ alignItems: 'center' }}>
-      <View style={[s.box, { width: size, height: size, backgroundColor: isDark ? Colors.dark.text : Colors.light.text }]}>
+      <View style={[s.box, { width: size, height: size, backgroundColor: palette.text }]}>
         <Text style={[s.f, { fontSize: size * 0.55 }]}>f</Text>
         <Text style={[s.dot, { fontSize: size * 0.35 }]}>•</Text>
       </View>
-      <Text style={[s.word, { color: isDark ? Colors.dark.text : Colors.light.text }]}>uai<Text style={{ color: Colors.accent }}>frila</Text></Text>
+      <Text style={[s.word, { color: palette.text }]}>uai<Text style={{ color: Colors.accent }}>frila</Text></Text>
     </View>
   );
 }

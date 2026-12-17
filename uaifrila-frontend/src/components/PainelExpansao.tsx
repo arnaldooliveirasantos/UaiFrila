@@ -46,11 +46,11 @@ export default function PainelExpansao(props: any) {
       const token = localStorage.getItem('uaifrila_token');
       const [resCidades, resExpansao] = await Promise.all([
         apiGetPublic('/cidades'),
-        apiFetch('/expansao').catch(() => null)
+        apiFetch('/expansao')
       ]);
 
-      setCidades(resCidades.cidades || resCidades || []);
-      if (resExpansao) setSolicitacoes(resExpansao.solicitacoes || resExpansao.expansao || resExpansao || []);
+      setCidades(resCidades.cidades || resCidades.data || []);
+      setSolicitacoes(resExpansao.solicitacoes || resExpansao.expansao || resExpansao.data || []);
     } catch (e: any) {
       setErro(e.message);
     } finally {

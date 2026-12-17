@@ -79,4 +79,20 @@ export class BaseRepository<T extends BaseModel> {
     }
     return model;
   }
+  private validarNomeColuna(campo: string): string {
+    if (!/^[a-z_][a-z0-9_]*$/i.test(campo)) throw new Error(`Campo inválido: ${campo}`);
+    return campo;
+  }
+  async buscarPorCampo(campo: string, valor: any): Promise<T | null> {
+    const coluna = this.validarNomeColuna(campo);
+    const r = await this.query(`SELECT * FROM ${this.tableName} WHERE ${coluna} = $1 LIMIT 1`, [valor]);
+    const rows = r.rows || [];
+    return rows[0] ? this.mapRow(rows[0]) : null;
+  }
+  async listarPorCampo(campo: string, valor: any): Promise<T[]> {
+    const coluna = this.validarNomeColuna(campo);
+    const r = await this.query(`SELECT * FROM ${this.tableName} WHERE ${coluna} = $1 ORDER BY id`, [valor]);
+    return this.mapRows(r.rows || []);
+  }
+
 }

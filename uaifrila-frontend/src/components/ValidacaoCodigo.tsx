@@ -32,7 +32,7 @@ export default function ValidacaoCodigo({
     try {
       const raw = localStorage.getItem(STORAGE_KEY);
       if (raw) return JSON.parse(raw);
-    } catch {}
+    } catch { /* storage corrompido: trata como sem pendencia */ }
     return null;
   };
 

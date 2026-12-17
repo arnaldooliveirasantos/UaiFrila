@@ -135,7 +135,24 @@ export function PainelMural({ usuario, setTelaAtiva }: { usuario?: any; setTelaA
         const jaCandidatei = (v: any) => !!(v.minha_candidatura || v.minhaCandidatura || v.ja_candidatou);
         const futuras = arr.filter((v: any) =>
           (inicioValido(v) || ehMinha(v)) && !(jaCandidatei(v) && !ehMinha(v)));
-        if (mounted) setVagas(futuras);
+        const falhasTurnos: string[] = [];
+        const comTurnos = await Promise.all(futuras.map(async (v: any) => {
+          const naLista = extrairTurnos(v);
+          if (naLista.length) return { ...v, turnos: naLista };
+          // Lista sem turnos: busca no endpoint de turnos da vaga.
+          // Sem segunda rota de fallback e sem engolir o erro.
+          try {
+            const d: any = await apiFetch(`/api/vagas/${v.id}/turnos`);
+            return { ...v, turnos: extrairTurnos(d) };
+          } catch (e: any) {
+            falhasTurnos.push(`vaga #${v.id}: ${e?.message || 'erro ao carregar turnos'}`);
+            return { ...v, turnos: [] };
+          }
+        }));
+        if (mounted) {
+          setVagas(comTurnos);
+          if (falhasTurnos.length) setMsg(`Não foi possível carregar os turnos de ${falhasTurnos.length} vaga(s) — ${falhasTurnos[0]}`);
+        }
       } catch (e: any) { if (mounted) setErro(e.message); } finally { if (mounted) setLoading(false); }
     };
     carregar();
@@ -148,7 +165,7 @@ export function PainelMural({ usuario, setTelaAtiva }: { usuario?: any; setTelaA
         const arr = Array.isArray(lista) ? lista : [];
         const ativo = arr.find((e: any) => e.ativo === true || e.ativo === 1) || null;
         if (mounted) setMeuEndereco(ativo);
-      }).catch(() => {});
+      }).catch((e: any) => { if (mounted) setMsg(e?.message || 'Não foi possível carregar seu endereço ativo para calcular distâncias'); });
     }
     return () => { mounted = false; };
   }, []);
@@ -187,6 +204,28 @@ export function PainelMural({ usuario, setTelaAtiva }: { usuario?: any; setTelaA
   // cai para a data/hora única da vaga (compatibilidade com vagas antigas).
   // Normaliza a data do turno para YYYY-MM-DD, seja ela string, Date ou ISO.
   // Sem isso, "Thu Nov 19 ..." vira NaN e o card mostra "Invalid Date".
+  const extrairTurnos = (origem: any): any[] => {
+    if (!origem) return [];
+    const candidatos: any[] = [];
+    const coletar = (o: any) => {
+      if (!o) return;
+      if (Array.isArray(o)) { candidatos.push(...o); return; }
+      if (typeof o === 'string') { try { const p = JSON.parse(o); if (Array.isArray(p)) candidatos.push(...p); } catch { /* campo nao-JSON: nao e lista de turnos */ } return; }
+      if (typeof o === 'object') {
+        for (const k of ['turnos', 'vaga_turnos', 'turnos_vaga', 'agenda', 'dias', 'horarios']) if (o[k] !== undefined) coletar(o[k]);
+        if (o.data && typeof o.data === 'object' && !Array.isArray(o.data)) coletar(o.data);
+      }
+    };
+    coletar(origem);
+    const vistos = new Set<string>();
+    return candidatos.filter((x: any) => x && typeof x === 'object').map((x: any) => ({
+      data: dataTurnoISO(x.data ?? x.dia ?? x.data_inicio ?? x.dataInicio ?? x.date ?? x.data_turno),
+      hora_inicio: String(x.hora_inicio ?? x.horaInicio ?? x.inicio ?? x.hora_inicial ?? x.hora ?? '').slice(0, 5),
+      hora_fim: String(x.hora_fim ?? x.horaFim ?? x.fim ?? x.hora_final ?? '').slice(0, 5),
+      valor_servico: Number(x.valor_servico ?? x.valorServico ?? x.valor ?? 0) || 0,
+      valor_transporte: Number(x.valor_transporte ?? x.valorTransporte ?? x.transporte ?? 0) || 0,
+    })).filter((x: any) => { if (!x.data) return false; const c = x.data + x.hora_inicio + x.hora_fim; if (vistos.has(c)) return false; vistos.add(c); return true; });
+  };
   const dataTurnoISO = (v: any): string => {
     if (!v) return '';
     if (v instanceof Date) return v.toISOString().slice(0, 10);
@@ -198,11 +237,7 @@ export function PainelMural({ usuario, setTelaAtiva }: { usuario?: any; setTelaA
     return '';
   };
   const diasHorarios = (vaga: any, dt: Date | null, hora: string) => {
-    // Aceita turnos em snake_case (API), camelCase ou string JSON.
-    let turnos: any[] = [];
-    const bruto = vaga.turnos ?? vaga.vaga_turnos;
-    if (Array.isArray(bruto)) turnos = bruto;
-    else if (typeof bruto === 'string') { try { const p = JSON.parse(bruto); if (Array.isArray(p)) turnos = p; } catch {} }
+    const turnos = extrairTurnos(vaga);
     if (turnos.length) {
       const g: Record<string, any[]> = {};
       for (const x of turnos) {
@@ -327,6 +362,7 @@ export function PainelMural({ usuario, setTelaAtiva }: { usuario?: any; setTelaA
               <div><div className={styles.typography.caption}>Cidade</div><div className="font-black">{cidade || '—'}</div>{vaga.bairro && <div className={styles.typography.caption}>{vaga.bairro}</div>}</div>
               <div className="col-span-2 md:col-span-3"><div className={styles.typography.caption}>Dias e horários</div>
                 {diasHorarios(vaga, dt, hora)}
+
               </div>
               <div><div className={styles.typography.caption}>Função</div><div className="font-black">{vaga.funcao || '—'}</div></div>
               {distanciaTexto && <div><div className={styles.typography.caption}>Distância</div><div className="font-black">📍 {distanciaTexto} de você</div></div>}

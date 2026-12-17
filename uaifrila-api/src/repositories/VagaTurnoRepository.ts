@@ -20,4 +20,17 @@ export class VagaTurnoRepository extends BaseRepository<VagaTurnoModel> {
     }
     return criados;
   }
+  async listarRawPorVaga(vagaId: number): Promise<any[]> {
+    const r = await this.query(`SELECT * FROM vaga_turnos WHERE vaga_id = $1 ORDER BY data, hora_inicio`, [vagaId]);
+    return r.rows || [];
+  }
+  async listarResumoMuralPorVaga(vagaId: number): Promise<any[]> {
+    const r = await this.query(`SELECT id, vaga_id, data, hora_inicio, hora_fim, atravessa_meia_noite, duracao_minutos, valor_servico, valor_transporte, ordem, status FROM vaga_turnos WHERE vaga_id=$1 ORDER BY data, hora_inicio, id`, [vagaId]);
+    return r.rows || [];
+  }
+  async somarValoresPorVaga(vagaId: number): Promise<{ s: any; t: any }> {
+    const r = await this.query(`SELECT COALESCE(SUM(valor_servico),0) AS s, COALESCE(SUM(valor_transporte),0) AS t FROM vaga_turnos WHERE vaga_id = $1`, [vagaId]);
+    return (r.rows || [])[0] || { s: 0, t: 0 };
+  }
+
 }

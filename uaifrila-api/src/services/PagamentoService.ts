@@ -1,5 +1,7 @@
 import { BaseService } from './BaseService';
-import { BaseRepository } from '../repositories/BaseRepository';
+import { TransacaoRepository } from '../repositories/TransacaoRepository';
+import { TrampoTurnoRepository } from '../repositories/TrampoTurnoRepository';
+import { VagaTurnoRepository } from '../repositories/VagaTurnoRepository';
 import { PagamentoRepository } from '../repositories/PagamentoRepository';
 import { ProvedorPagamentoService } from './ProvedorPagamentoService';
 import { CalculoPagamentoService } from './CalculoPagamentoService';
@@ -15,6 +17,9 @@ import { registrarErro } from '../utils/registrarErro';
 // (webhook só dispara a consulta; nunca confiamos cegamente no corpo do webhook).
 export class PagamentoService extends BaseService<any> {
   protected repo = new PagamentoRepository();
+  private transacaoRepo = new TransacaoRepository();
+  private trampoTurnoRepo = new TrampoTurnoRepository();
+  private vagaTurnoRepo = new VagaTurnoRepository();
   private provedorSvc = new ProvedorPagamentoService();
   private calculoSvc = new CalculoPagamentoService();
   private variavelSvc = new VariavelSistemaService();
@@ -28,10 +33,9 @@ export class PagamentoService extends BaseService<any> {
     return { accessToken, webhookSecret, config, clientId: provedor.clientId || provedor.client_id };
   }
   private async carregarCandidatura(candidaturaId: number): Promise<any> {
-    const pool = BaseRepository.getPool() as any;
-    const r = await pool.query(`SELECT c.*, v.contratante_id, v.titulo as vaga_titulo, v.data_inicio, v.data_fim, u.email as contratante_email, u.nome_completo as contratante_nome FROM candidaturas c JOIN vagas v ON v.id = c.vaga_id JOIN usuarios u ON u.id = v.contratante_id WHERE c.id = $1`, [candidaturaId]);
-    if (!r.rows[0]) throw new Error('Candidatura não encontrada');
-    return r.rows[0];
+    const cand = await this.repo.buscarCandidaturaParaPagamento(candidaturaId);
+    if (!cand) throw new Error('Candidatura não encontrada');
+    return cand;
   }
   private async expiracao(cand: any): Promise<Date> {
     if (cand.prazo_resposta_ate) return new Date(cand.prazo_resposta_ate);
@@ -50,9 +54,8 @@ export class PagamentoService extends BaseService<any> {
       if (String(cand.status || '').toUpperCase() !== 'ACEITA') throw new Error('Pagamento só após a candidatura ser aceita');
       const existente = await this.repo.buscarPorCandidatura(candidaturaId);
       if (existente && ['AGUARDANDO_PAGAMENTO', 'EM_ESCROW'].includes(String((existente as any).status || ''))) return existente;
-      const pool = BaseRepository.getPool() as any;
-      const rt = await pool.query(`SELECT COALESCE(SUM(valor_servico),0) AS s, COALESCE(SUM(valor_transporte),0) AS t FROM vaga_turnos WHERE vaga_id = $1`, [cand.vaga_id]);
-      const calculo: any = await this.calculoSvc.calcular({ valor_servico: Number(rt.rows[0]?.s || 0), valor_transporte: Number(rt.rows[0]?.t || 0), data_inicio_local: cand.data_inicio, data_fim_local: cand.data_fim }, true);
+      const somaTurnos = await this.vagaTurnoRepo.somarValoresPorVaga(Number(cand.vaga_id));
+      const calculo: any = await this.calculoSvc.calcular({ valor_servico: Number(somaTurnos.s || 0), valor_transporte: Number(somaTurnos.t || 0), data_inicio_local: cand.data_inicio, data_fim_local: cand.data_fim }, true);
       const metodoFinal = metodo === 'cartao' ? 'cartao' : 'pix';
       const totalC = metodoFinal === 'cartao' ? Math.round(Number(calculo.total_cartao) * 100) : Math.round(Number(calculo.total_pix) * 100);
       const { provedor } = await this.provedorSvc.buscarAtivoComSegredos();
@@ -88,9 +91,8 @@ export class PagamentoService extends BaseService<any> {
       const cand = await this.carregarCandidatura(candidaturaId);
       const ehParticipante = Number(cand.contratante_id) === Number(usuarioId) || Number(cand.freela_id || cand.usuario_id) === Number(usuarioId);
       if (!ehParticipante) throw new Error('Você não participa deste pagamento');
-      const pool = BaseRepository.getPool() as any;
-      const rt = await pool.query(`SELECT COALESCE(SUM(valor_servico),0) AS s, COALESCE(SUM(valor_transporte),0) AS t FROM vaga_turnos WHERE vaga_id = $1`, [cand.vaga_id]);
-      const calculo: any = await this.calculoSvc.calcular({ valor_servico: Number(rt.rows[0]?.s || 0), valor_transporte: Number(rt.rows[0]?.t || 0), data_inicio_local: cand.data_inicio, data_fim_local: cand.data_fim }, false);
+      const somaTurnos = await this.vagaTurnoRepo.somarValoresPorVaga(Number(cand.vaga_id));
+      const calculo: any = await this.calculoSvc.calcular({ valor_servico: Number(somaTurnos.s || 0), valor_transporte: Number(somaTurnos.t || 0), data_inicio_local: cand.data_inicio, data_fim_local: cand.data_fim }, false);
       const { provedor } = await this.provedorSvc.buscarAtivoComSegredos();
       return {
         candidatura_id: candidaturaId, vaga_id: cand.vaga_id, status_candidatura: cand.status,
@@ -138,13 +140,12 @@ export class PagamentoService extends BaseService<any> {
     const seg = await this.segredos(provedor);
     const consulta = await this.provedorImpl(String(provedor.provedor)).consultarCobranca(provedorPagamentoId, seg as any);
     const statusProv = String(consulta.status || '').toLowerCase();
-    const pool = BaseRepository.getPool() as any;
     if (['approved', 'approved_payment', 'concluida', 'paid', 'settled'].includes(statusProv)) {
       const atualizado = await this.repo.atualizarGenerico(Number(pagamento.id), { status: 'EM_ESCROW', pago_em: new Date() });
       try {
-        const ex = await pool.query(`SELECT id FROM transacoes WHERE pagamento_id = $1 LIMIT 1`, [pagamento.id]);
-        if (!ex.rows[0]) await pool.query(`INSERT INTO transacoes (codigo, pagamento_id, vaga_id, freela_id, contratante_id, valor_base, valor_total_contratante, valor_liquido_freela, status, metodo_pagamento, observacoes, expira_em, data_pagamento, criado_em) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,'EM_ESCROW',$9,$10,$11,NOW(),NOW())`, [`PG-${pagamento.id}`, pagamento.id, pagamento.vaga_id, pagamento.freela_id, pagamento.contratante_id, pagamento.valor_servico_centavos / 100 + pagamento.valor_transporte_centavos / 100, pagamento.total_centavos / 100, (pagamento.valor_servico_centavos + pagamento.valor_transporte_centavos) / 100, pagamento.metodo, `Escrow — pagamento #${pagamento.id} — candidatura #${pagamento.candidatura_id}`, pagamento.expira_em]);
-        else await pool.query(`UPDATE transacoes SET status = 'EM_ESCROW', data_pagamento = NOW() WHERE pagamento_id = $1`, [pagamento.id]);
+        const existente = await this.transacaoRepo.buscarIdPorPagamento(Number(pagamento.id));
+        if (!existente) await this.transacaoRepo.criarEspelhoEscrow({ codigo: `PG-${pagamento.id}`, pagamento_id: pagamento.id, vaga_id: pagamento.vaga_id, freela_id: pagamento.freela_id, contratante_id: pagamento.contratante_id, valor_base: pagamento.valor_servico_centavos / 100 + pagamento.valor_transporte_centavos / 100, valor_total_contratante: pagamento.total_centavos / 100, valor_liquido_freela: (pagamento.valor_servico_centavos + pagamento.valor_transporte_centavos) / 100, metodo_pagamento: pagamento.metodo, observacoes: `Escrow — pagamento #${pagamento.id} — candidatura #${pagamento.candidatura_id}`, expira_em: pagamento.expira_em });
+        else await this.transacaoRepo.atualizarStatusPorPagamento('EM_ESCROW', Number(pagamento.id), true);
       } catch (e: any) { registrarErro('PagamentoService.sincronizarPeloProvedor.espelhoTransacao', e, { pagamentoId: pagamento.id }); }
       try { await this.notificacaoSvc.criarNotificacao({ usuario_id: pagamento.contratante_id, tipo: 'PAGAMENTO_CONFIRMADO', titulo: `Pagamento confirmado — Vaga #${pagamento.vaga_id}`, mensagem: 'Pagamento confirmado. O valor está em escrow até os turnos serem confirmados.', referencia_tipo: 'PAGAMENTO', referencia_id: pagamento.id }); } catch (e: any) { registrarErro('PagamentoService.sincronizarPeloProvedor.notificacao', e, { pagamentoId: pagamento.id }); }
       return atualizado;
@@ -161,9 +162,8 @@ export class PagamentoService extends BaseService<any> {
       if (!pagamento) throw new Error('Pagamento não encontrado');
       if (Number(pagamento.contratante_id) !== Number(usuarioId) && !isAdmin) throw new Error('Só o contratante pode pedir o reembolso');
       const status = String(pagamento.status).toUpperCase();
-      const pool = BaseRepository.getPool() as any;
-      const rtt = await pool.query(`SELECT tt.valor_servico, tt.valor_transporte, tt.status FROM trampo_turnos tt JOIN trampos t ON t.id = tt.trampo_id WHERE t.vaga_id = $1 AND t.freela_id = $2`, [pagamento.vaga_id, pagamento.freela_id]);
-      const confirmados = (rtt.rows || []).filter((x: any) => ['CONFIRMADO', 'CONCLUIDO', 'AGUARDANDO_CONFIRMACAO'].includes(String(x.status).toUpperCase()));
+      const turnos = await this.trampoTurnoRepo.listarValoresPorVagaEFreela(Number(pagamento.vaga_id), Number(pagamento.freela_id));
+      const confirmados = turnos.filter((x: any) => ['CONFIRMADO', 'CONCLUIDO', 'AGUARDANDO_CONFIRMACAO'].includes(String(x.status).toUpperCase()));
       if (status === 'AGUARDANDO_PAGAMENTO') {
         return await this.repo.atualizarGenerico(pagamentoId, { status: 'CANCELADO', erro: motivo || 'Cancelado antes do pagamento' });
       }
@@ -180,7 +180,7 @@ export class PagamentoService extends BaseService<any> {
       await this.provedorImpl(String(provedor.provedor)).reembolsar(String(pagamento.provedor_pagamento_id), valorReembolsoC, seg as any);
       const novoStatus = valorReembolsoC >= Number(pagamento.total_centavos) ? 'REEMBOLSADO' : 'EM_ESCROW';
       const atualizado = await this.repo.atualizarGenerico(pagamentoId, { status: novoStatus, reembolsado_em: new Date(), erro: `Reembolso ${valorReembolsoC >= Number(pagamento.total_centavos) ? 'total' : 'parcial'}: ${motivo || ''}` });
-      try { await pool.query(`UPDATE transacoes SET status = $1 WHERE pagamento_id = $2`, [novoStatus, pagamentoId]); } catch (e: any) { registrarErro('PagamentoService.reembolsar.espelhoTransacao', e, { pagamentoId }); }
+      try { await this.transacaoRepo.atualizarStatusPorPagamento(novoStatus, pagamentoId); } catch (e: any) { registrarErro('PagamentoService.reembolsar.espelhoTransacao', e, { pagamentoId }); }
       try { await this.notificacaoSvc.criarNotificacao({ usuario_id: pagamento.freela_id, tipo: 'PAGAMENTO_REEMBOLSADO', titulo: `Reembolso — Vaga #${pagamento.vaga_id}`, mensagem: `O contratante cancelou. Reembolso ${valorReembolsoC >= Number(pagamento.total_centavos) ? 'total' : 'parcial'} de R$ ${(valorReembolsoC / 100).toFixed(2).replace('.', ',')}.`, referencia_tipo: 'PAGAMENTO', referencia_id: pagamentoId }); } catch (e: any) { registrarErro('PagamentoService.reembolsar.notificacao', e, { pagamentoId }); }
       return { ...atualizado, valor_reembolsado: valorReembolsoC / 100 };
     } catch (e: any) { this.handleError(e, 'PagamentoService.reembolsar'); }
@@ -207,8 +207,7 @@ export class PagamentoService extends BaseService<any> {
       }
     } catch (e: any) { registrarErro('PagamentoService.processarJobs.listarAguardando', e); }
     try {
-      const pool = BaseRepository.getPool() as any;
-      await pool.query(`UPDATE pagamentos SET status = 'EXPIRADO', atualizado_em = NOW() WHERE status = 'AGUARDANDO_PAGAMENTO' AND expira_em < NOW()`);
+      await this.repo.expirarAguardandoVencidos();
     } catch (e: any) { registrarErro('PagamentoService.processarJobs.expirar', e); }
     return { notificacoes, sincronizados };
   }

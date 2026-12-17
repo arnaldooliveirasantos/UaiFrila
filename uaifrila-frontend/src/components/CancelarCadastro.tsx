@@ -25,7 +25,7 @@ export default function CancelarCadastro({ email: emailProp = '', codigo: codigo
     try {
       const data: any = await apiGetPublic('/api/auth/cancelar-cadastro', { method: 'POST', body: JSON.stringify({ email, codigo }) });
       setSucesso(data.message || 'Cadastro cancelado. Você pode cadastrar novamente.');
-      try { clearAuth(); localStorage.removeItem('uaifrila_cadastro_pendente'); localStorage.removeItem('uaifrila_validacao_pendente'); window.history.replaceState({}, '', window.location.pathname); } catch {}
+      try { clearAuth(); localStorage.removeItem('uaifrila_cadastro_pendente'); localStorage.removeItem('uaifrila_validacao_pendente'); window.history.replaceState({}, '', window.location.pathname); } catch { /* limpeza local best-effort: nao bloqueia o cancelamento */ }
       setTimeout(() => onConcluido?.(), 2000);
     } catch (e: any) { setErro(e.message || 'Erro ao cancelar cadastro'); } finally { setCarregando(false); }
   };

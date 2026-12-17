@@ -22,4 +22,12 @@ export class PagamentoRepository extends BaseRepository<PagamentoModel> {
     const r = await this.query(`SELECT * FROM pagamentos WHERE contratante_id = $1 ORDER BY id DESC`, [contratanteId]);
     return this.mapRows(r.rows || []);
   }
+  async buscarCandidaturaParaPagamento(candidaturaId: number): Promise<any | null> {
+    const r = await this.query(`SELECT c.*, v.contratante_id, v.titulo as vaga_titulo, v.data_inicio, v.data_fim, u.email as contratante_email, u.nome_completo as contratante_nome FROM candidaturas c JOIN vagas v ON v.id = c.vaga_id JOIN usuarios u ON u.id = v.contratante_id WHERE c.id = $1`, [candidaturaId]);
+    return (r.rows || [])[0] || null;
+  }
+  async expirarAguardandoVencidos(): Promise<void> {
+    await this.query(`UPDATE pagamentos SET status = 'EXPIRADO', atualizado_em = NOW() WHERE status = 'AGUARDANDO_PAGAMENTO' AND expira_em < NOW()`);
+  }
+
 }

@@ -61,7 +61,7 @@ export default function Login({ onLogin }: { onLogin?: (usuario: any) => void })
   if (etapa === 'codigo') {
     return (<>
       {codigoDebug && !autoValidarDoLink && (<div className="mx-auto max-w-md mt-4 p-3 bg-yellow-100 border-2 border-black text-xs font-black text-center">🧪 DEV - código: {codigoDebug} (digite abaixo, não valida sozinho)</div>)}
-      <ValidacaoCodigo email={email} tipo="login" codigoInicial={autoValidarDoLink ? codigoDaUrl : undefined} autoValidarDoLink={autoValidarDoLink} onValidado={handleValidado} onVoltar={() => { setEtapa('email'); setCodigoDebug(''); setAutoValidarDoLink(false); setCodigoDaUrl(''); try { window.history.replaceState({}, '', window.location.pathname); } catch {} }} />
+      <ValidacaoCodigo email={email} tipo="login" codigoInicial={autoValidarDoLink ? codigoDaUrl : undefined} autoValidarDoLink={autoValidarDoLink} onValidado={handleValidado} onVoltar={() => { setEtapa('email'); setCodigoDebug(''); setAutoValidarDoLink(false); setCodigoDaUrl(''); try { window.history.replaceState({}, '', window.location.pathname); } catch { /* limpar a URL e best-effort */ } }} />
     </>);
   }
 

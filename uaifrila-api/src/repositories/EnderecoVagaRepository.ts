@@ -31,4 +31,9 @@ export class EnderecoVagaRepository extends BaseRepository<EnderecoVagaModel> {
     const rows = r.rows || r;
     return rows.length > 0;
   }
+  async buscarAtivoComCidadePorVaga(vagaId: number): Promise<any | null> {
+    const r = await this.query(`SELECT e.*, c.nome as cidade_nome, e2.sigla as cidade_estado FROM enderecos_vaga ev JOIN enderecos e ON e.id=ev.endereco_id LEFT JOIN cidades c ON c.id=e.cidade_id LEFT JOIN estados e2 ON e2.id=c.estado_id WHERE ev.vaga_id=$1 AND ev.ativo=true LIMIT 1`, [vagaId]);
+    return (r.rows || [])[0] || null;
+  }
+
 }

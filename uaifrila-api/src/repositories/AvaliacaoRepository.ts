@@ -19,4 +19,19 @@ export class AvaliacaoRepository extends BaseRepository<AvaliacaoModel> {
     const rows = result.rows || result;
     return rows.length > 0;
   }
+  async listarPendentes(usuarioId: number): Promise<any[]> {
+    const r = await this.query(
+      `SELECT t.id as trampo_id, t.vaga_id, v.titulo as vaga_titulo,
+              CASE WHEN t.freela_id = $1 THEN t.contratante_id ELSE t.freela_id END as avaliado_id,
+              CASE WHEN t.freela_id = $1 THEN u2.nome_completo ELSE u1.nome_completo END as avaliado_nome,
+              t.data_fim
+       FROM trampos t JOIN vagas v ON v.id = t.vaga_id
+       LEFT JOIN usuarios u1 ON u1.id = t.contratante_id
+       LEFT JOIN usuarios u2 ON u2.id = t.freela_id
+       WHERE (t.freela_id = $1 OR t.contratante_id = $1) AND t.status = 'FINALIZADO'
+         AND NOT EXISTS (SELECT 1 FROM avaliacoes a WHERE a.trampo_id = t.id AND a.avaliador_id = $1)
+       ORDER BY t.data_fim DESC NULLS LAST`, [usuarioId]);
+    return r.rows || [];
+  }
+
 }

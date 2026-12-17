@@ -2,9 +2,12 @@ import { BaseService } from './BaseService';
 import { VagaRepository } from '../repositories/VagaRepository';
 import { VariavelSistemaRepository } from '../repositories/VariavelSistemaRepository';
 import { VagaModel } from '../models/VagaModel';
-import { BaseRepository } from '../repositories/BaseRepository';
+import { CandidaturaRepository } from '../repositories/CandidaturaRepository';
+import { EnderecoVagaRepository } from '../repositories/EnderecoVagaRepository';
+import { VagaTurnoRepository } from '../repositories/VagaTurnoRepository';
 import { VariavelSistemaService } from './VariavelSistemaService';
 import { EnderecoVagaService } from './EnderecoVagaService';
+import { VagaTurnoService } from './VagaTurnoService';
 import { ProvedorPagamentoRepository } from '../repositories/ProvedorPagamentoRepository';
 import { registrarErro } from '../utils/registrarErro';
 
@@ -14,6 +17,9 @@ export class VagaService extends BaseService<VagaModel> {
   // 'repository' já vem do BaseService via this.repo / this.repository
   private variavelSvc: VariavelSistemaService;
   private variavelRepo: VariavelSistemaRepository;
+  private candidaturaRepo = new CandidaturaRepository();
+  private enderecoVagaRepo = new EnderecoVagaRepository();
+  private vagaTurnoRepo = new VagaTurnoRepository();
 
   constructor() {
     super(new VagaRepository());
@@ -52,14 +58,7 @@ export class VagaService extends BaseService<VagaModel> {
 
   async buscarCompletaPorId(id: number): Promise<any | null> {
     try {
-      const r = this.getVagaRepo();
-      if (typeof (r as any).buscarCompletaPorId === 'function') return await (r as any).buscarCompletaPorId(id);
-      const pool = BaseRepository.getPool() as any;
-      if (pool) {
-        const res = await pool.query(`SELECT v.*, sv.chave as status_chave, sv.nome_exibicao as status_nome FROM vagas v LEFT JOIN status_vaga sv ON sv.id = v.status_vaga_id WHERE v.id = $1 LIMIT 1`, [id]);
-        return res.rows[0] || null;
-      }
-      return await this.getRepo().buscarPorId(id);
+      return await this.getVagaRepo().buscarCompletaPorId(id);
     } catch (e: any) { this.handleError(e, 'VagaService.buscarCompletaPorId'); }
   }
 
@@ -126,7 +125,6 @@ export class VagaService extends BaseService<VagaModel> {
   }
 
   async listarMuralParaUsuario(usuarioId: number): Promise<any[]> {
-    const pool = BaseRepository.getPool() as any;
     const cfg = await this.variavelSvc.getConfigCancelamento();
     let vagas: any[] = [];
     try {
@@ -141,24 +139,26 @@ export class VagaService extends BaseService<VagaModel> {
       // Só CANCELADA fica fora: cancelar é o próprio dono removendo a vaga
       // (o diálogo de cancelar já diz "Ela sai do mural").
       // usuarioId NULL (visitante) deixa o ramo do dono inerte: contratante_id = NULL nunca é true.
-      const r = await pool.query(`SELECT v.*, f.nome as funcao, sv.chave as status_chave, sv.nome_exibicao as status_nome, sv.cor_hex as status_cor, sv.permite_editar, sv.permite_cancelar, sv.permite_candidatar FROM vagas v LEFT JOIN funcoes f ON f.id = v.funcao_id JOIN status_vaga sv ON sv.id = v.status_vaga_id WHERE ((sv.chave IN ('AGUARDANDO_CANDIDATURA','AGUARDANDO_ACEITE') AND (v.data_inicio IS NULL OR DATE(v.data_inicio) >= CURRENT_DATE)) OR (v.contratante_id = $1 AND sv.chave <> 'CANCELADA')) ORDER BY v.criado_em DESC`, [usuarioId || null]);
-      vagas = r.rows;
+      vagas = await this.getVagaRepo().listarMural(usuarioId || null);
     } catch (e: any) { this.handleError(e, 'VagaService.listarComFiltroOuMinhas.queryPrincipal'); }
 
     // A distancia NAO e calculada aqui: o front calcula (Haversine) a partir das
     // coordenadas do endereco ativo do usuario e do endereco da vaga.
     const minhasCandidaturas = new Map<number, any>();
-    if (pool && usuarioId) {
-      try { const rc = await pool.query(`SELECT * FROM candidaturas WHERE (freela_id=$1 OR usuario_id=$1) AND status IN ('PENDENTE','ACEITA','EM_ANALISE')`, [usuarioId]); rc.rows.forEach((c: any) => minhasCandidaturas.set(Number(c.vaga_id), c)); } catch (e: any) { this.handleError(e, 'VagaService.listarComFiltroOuMinhas.minhasCandidaturas'); }
+    if (usuarioId) {
+      try { const candidaturas = await this.candidaturaRepo.listarMinhasAtivasMural(usuarioId); candidaturas.forEach((c: any) => minhasCandidaturas.set(Number(c.vaga_id), c)); } catch (e: any) { this.handleError(e, 'VagaService.listarComFiltroOuMinhas.minhasCandidaturas'); }
     }
 
     const result: any[] = [];
     for (const v of vagas) {
       const calculo = await this.calcular(v);
       let enderecoVaga: any = null;
-      if (pool) {
-        try { const re = await pool.query(`SELECT e.*, c.nome as cidade_nome, e2.sigla as cidade_estado FROM enderecos_vaga ev JOIN enderecos e ON e.id=ev.endereco_id LEFT JOIN cidades c ON c.id=e.cidade_id LEFT JOIN estados e2 ON e2.id=c.estado_id WHERE ev.vaga_id=$1 AND ev.ativo=true LIMIT 1`, [v.id]); enderecoVaga = re.rows[0] || null; } catch (e: any) { this.handleError(e, 'VagaService.listarComFiltroOuMinhas.enderecoVaga'); }
-      }
+      try { enderecoVaga = await this.enderecoVagaRepo.buscarAtivoComCidadePorVaga(Number(v.id)); } catch (e: any) { this.handleError(e, 'VagaService.listarComFiltroOuMinhas.enderecoVaga'); }
+      // TURNOS DO MURAL — sem isso, vaga.turnos vem undefined e o Mural so
+      // mostra a data de inicio (fallback), mesmo com os turnos salvos no banco.
+      // Mesmo padrao do enderecoVaga acima: uma query por vaga dentro do loop.
+      let turnosVaga: any[] = [];
+      try { turnosVaga = await this.vagaTurnoRepo.listarResumoMuralPorVaga(Number(v.id)); } catch (e: any) { this.handleError(e, 'VagaService.listarComFiltroOuMinhas.turnosVaga'); }
       // Vaga em que o usuario ja se candidatou (PENDENTE/ACEITA/EM_ANALISE) NAO
       // aparece no Mural — ela e acompanhada em Meus Trampos.
       if (minhasCandidaturas.has(Number(v.id))) continue;
@@ -181,6 +181,7 @@ export class VagaService extends BaseService<VagaModel> {
         permite_cancelar: v.permite_cancelar ?? !['EM_ANDAMENTO','FINALIZADA','CANCELADA','FECHADA'].includes(statusChave),
         permite_candidatar: v.permite_candidatar ?? true,
         data_inicio: v.data_inicio, data_fim: v.data_fim,
+        turnos: turnosVaga,
         valor_servico: v.valor_servico, valor_transporte: v.valor_transporte,
         calculo,
         bairro: enderecoVaga?.bairro, cidade_nome: enderecoVaga?.cidade_nome, cidade_estado: enderecoVaga?.cidade_estado,
@@ -204,14 +205,12 @@ export class VagaService extends BaseService<VagaModel> {
 
   // Cancelar vaga do dono - com trava via status_vaga
   async cancelarVaga(vagaId: number, usuarioId: number, motivo?: string): Promise<any> {
-    const pool = BaseRepository.getPool() as any;
     const vaga = await this.buscarCompletaPorId(vagaId);
     if (!vaga) throw new Error('Vaga não encontrada');
     if (Number(vaga.contratante_id) !== Number(usuarioId)) throw new Error('Só o dono pode cancelar a vaga');
     const statusChave = (vaga.status_chave || '').toUpperCase();
     if (['EM_ANDAMENTO','FINALIZADA','CANCELADA','FECHADA'].includes(statusChave)) throw new Error(`Não pode cancelar com status ${statusChave}`);
-    const rs = await pool.query(`SELECT id FROM status_vaga WHERE chave='CANCELADA'`);
-    if (rs.rows[0]) await pool.query(`UPDATE vagas SET status_vaga_id=$1 WHERE id=$2`, [rs.rows[0].id, vagaId]);
+    await this.getVagaRepo().atualizarStatusPorChaveSeExistir(vagaId, 'CANCELADA');
     return { vaga_id: vagaId, novo_status: 'CANCELADA', motivo: motivo || 'Cancelado pelo contratante' };
   }
 
@@ -288,6 +287,16 @@ export class VagaService extends BaseService<VagaModel> {
       try { await this.deletar(vagaId); } catch (e2: any) { registrarErro('VagaService.criar.rollbackVinculoEndereco', e2, { vagaId }); }
       throw new Error('Não foi possível vincular o endereço à vaga: ' + (e.message || 'erro desconhecido'));
     }
+    // TURNOS — o criar() ignorava dados.turnos e ninguem salvava na tabela
+    // vaga_turnos, por isso o Mural so mostrava a data de inicio.
+    // OBRIGATORIO: pelo menos 1 turno. A transacao e por request
+    // (TransactionMiddleware): se salvar os turnos falhar, a resposta >= 400
+    // faz a transacao inteira (vaga + endereco + turnos) dar ROLLBACK —
+    // nunca fica vaga "sucesso" sem turno.
+    if (!Array.isArray(dados.turnos) || !dados.turnos.length) {
+      throw new Error('Pelo menos 1 turno é obrigatório: informe dia, período e valor');
+    }
+    await new VagaTurnoService().substituirAgenda(vagaId, contratanteId, dados.turnos);
     return criada;
   }
 
@@ -318,6 +327,19 @@ export class VagaService extends BaseService<VagaModel> {
       patch.data_inicio = dataInicio; patch.data_fim = dataFim;
       patch.valor_hora = Number(calculo.valor_hora_bruto || 0);
       patch.total_freela = Number(calculo.freela_recebe_liquido || 0);
+    }
+    // TURNOS — o atualizar() tambem ignorava dados.turnos. Se o payload
+    // trouxer turnos, eles SUBSTITUEM a agenda inteira (mesma regra do criar).
+    // Sem turnos no payload, a agenda antiga e mantida (ex: fechar/cancelar).
+    // Com turnos vazios, rejeita: turno e obrigatorio, nunca apaga a agenda
+    // deixando a vaga sem turno.
+    if (dados.turnos !== undefined) {
+      if (!Array.isArray(dados.turnos) || !dados.turnos.length) {
+        throw new Error('Pelo menos 1 turno é obrigatório: informe dia, período e valor');
+      }
+      const donoId = Number((existente as any).contratante_id ?? (existente as any).contratanteId);
+      if (!donoId || isNaN(donoId)) throw new Error('Contratante da vaga não encontrado');
+      await new VagaTurnoService().substituirAgenda(id, donoId, dados.turnos);
     }
     const atualizada: any = await this.getRepo().atualizarGenerico(id, patch);
     const enderecoId = Number(dados.endereco_id || dados.enderecoId);

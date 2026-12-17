@@ -65,9 +65,11 @@ export default function TelaNotificacoes() {
     } catch (e: any) { setErro(e.message || 'Não foi possível marcar como lida'); } finally { setMarcandoId(null); }
   };
   const marcarTodasComoLidas = async () => {
-    try { await apiFetch('/api/notificacoes/lidas/todas', { method: 'PUT' }); }
-    catch { const ids = naoLidas.map((n: any) => Number(n.id)); for (const id of ids) { try { await apiFetch(`/api/notificacoes/${id}/lida`, { method: 'PUT' }); } catch {} } }
-    setNotificacoes((prev) => prev.map((n: any) => ({ ...n, lida: true })));
+    setErro('');
+    try {
+      await apiFetch('/api/notificacoes/lidas/todas', { method: 'PUT' });
+      setNotificacoes((prev) => prev.map((n: any) => ({ ...n, lida: true })));
+    } catch (e: any) { setErro(e?.message || 'Não foi possível marcar todas como lidas'); }
   };
   if (carregando) return <div className={styles.pageContainer}><div className={styles.card}><p className="animate-pulse">Carregando notificações...</p></div></div>;
   return (

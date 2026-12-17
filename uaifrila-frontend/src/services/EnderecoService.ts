@@ -10,22 +10,14 @@ function validateRequired(dados: any, campos: string[]) {
 
 export class EnderecoService {
   async listarPorUsuario(usuarioId: number) {
-    try {
-      const d: any = await apiFetch(`/api/enderecos?usuario_id=${usuarioId}`);
-      return d?.data || d || [];
-    } catch (e: any) {
-      console.warn('[EnderecoService.listarPorUsuario] erro:', e.message);
-      return [];
-    }
+    const d: any = await apiFetch(`/api/enderecos?usuario_id=${usuarioId}`);
+    const lista = d?.data ?? d?.enderecos;
+    if (!Array.isArray(lista)) throw new Error('API de endereços não retornou uma lista');
+    return lista;
   }
   async buscarAtivoPorUsuario(usuarioId: number) {
-    try {
-      const d: any = await apiFetch(`/api/enderecos/ativo?usuario_id=${usuarioId}`);
-      return d?.data || d || null;
-    } catch (e: any) {
-      console.warn('[EnderecoService.buscarAtivoPorUsuario] erro:', e.message);
-      return null;
-    }
+    const d: any = await apiFetch(`/api/enderecos/ativo?usuario_id=${usuarioId}`);
+    return d?.data ?? d?.endereco ?? null;
   }
   async buscarPorId(id: number) {
     const d: any = await apiFetch(`/api/enderecos/${id}`);

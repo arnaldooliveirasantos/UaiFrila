@@ -45,6 +45,7 @@ export default function BlocoEndereco({ form, setForm, cidades: cidadesProp, tit
   const [estados, setEstados] = useState<any[]>([]);
   const [estadoId, setEstadoId] = useState<number | null>(null);
   const [editarId, setEditarId] = useState<number | null>(null);
+  const [erro, setErro] = useState('');
   const canceladoRef = useRef(false);
 
   const ehCadastro = modoCadastro === true || (!!form && !!setForm && !temToken());
@@ -58,9 +59,8 @@ export default function BlocoEndereco({ form, setForm, cidades: cidadesProp, tit
     if (ehCadastro) return; // cadastro: sem token, sem /enderecos/meus
     if (!temToken()) return;
     try {
-      let data: any = null;
-      try { data = await apiFetch('/api/enderecos/meus'); }
-      catch { data = await apiFetch('/api/enderecos/ativo'); }
+      setErro('');
+      const data: any = await apiFetch('/api/enderecos/meus');
       if (canceladoRef.current) return;
       let lista: any[] = [];
       if (Array.isArray(data)) lista = data;
@@ -75,7 +75,7 @@ export default function BlocoEndereco({ form, setForm, cidades: cidadesProp, tit
       const end = lista.find((e: any) => e.ativo) || null;
       setAtivo(end);
       if (end) onEnderecoChange?.(end);
-    } catch { /* sem endereço ativo - normal em perfil novo, não é erro */ }
+    } catch (e: any) { if (!canceladoRef.current) setErro(e?.message || 'Não foi possível carregar o endereço ativo'); }
   };
 
   // Só busca endereço ativo se NÃO é cadastro e TEM token
@@ -91,7 +91,7 @@ export default function BlocoEndereco({ form, setForm, cidades: cidadesProp, tit
   useEffect(() => {
     if (!form || !setForm) return;
     // Estados: SOMENTE ativos.
-    apiGetPublic('/estados/ativos').then((d: any) => { const lista = d.estados || d.data || []; setEstados(Array.isArray(lista) ? lista.filter((s: any) => s.ativo !== false) : []); }).catch(() => setEstados([]));
+    apiGetPublic('/estados/ativos').then((d: any) => { const lista = d.estados || d.data || []; setEstados(Array.isArray(lista) ? lista.filter((s: any) => s.ativo !== false) : []); }).catch((e: any) => { setEstados([]); setErro(e?.message || 'Não foi possível carregar os estados'); });
   }, [form, setForm]);
 
   // Sincroniza o select de Estado com o form: o form.estado_id chega DEPOIS do
@@ -109,7 +109,7 @@ export default function BlocoEndereco({ form, setForm, cidades: cidadesProp, tit
     if (!form || !setForm) return;
     if (!estadoId) return;
     // Cidades do estado: SO ativas (backend filtra + filtro client-side).
-    apiGetPublic(`/cidades/estado/${estadoId}`).then((d: any) => { const lista = d.cidades || d.data || []; setCidades(Array.isArray(lista) ? lista.filter((c: any) => c.ativa !== false && c.ativo !== false) : []); }).catch(() => setCidades([]));
+    apiGetPublic(`/cidades/estado/${estadoId}`).then((d: any) => { const lista = d.cidades || d.data || []; setCidades(Array.isArray(lista) ? lista.filter((c: any) => c.ativa !== false && c.ativo !== false) : []); }).catch((e: any) => { setCidades([]); setErro(e?.message || 'Não foi possível carregar as cidades'); });
   }, [estadoId, form, setForm]);
 
   // ===== MODO CADASTRO / FORM - inputs ligados ao form, sem chamar /enderecos =====
@@ -119,14 +119,18 @@ export default function BlocoEndereco({ form, setForm, cidades: cidadesProp, tit
       if (cepLimpo.length !== 8) return;
       try {
         const r = await fetch(`https://viacep.com.br/ws/${cepLimpo}/json/`);
+        if (!r.ok) throw new Error(`ViaCEP respondeu ${r.status}`);
         const d: any = await r.json();
-        if (!d.erro) setForm({ ...form, endereco: d.logradouro || form.endereco, bairro: d.bairro || form.bairro });
-      } catch {}
+        if (d.erro) { setErro('CEP não encontrado no ViaCEP'); return; }
+        setErro('');
+        setForm({ ...form, endereco: d.logradouro || form.endereco, bairro: d.bairro || form.bairro });
+      } catch (e: any) { setErro(e?.message || 'Não foi possível consultar o CEP'); }
     };
     return (
       <div className="space-y-3">
         <h4 className={styles.typography.h3}>{titulo}</h4>
         {subtitulo && <p className={styles.typography.caption}>{subtitulo}</p>}
+        {erro && <div className={styles.errorBox}>{erro}</div>}
         <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
           <div><label className={styles.label}>CEP</label><input value={form.cep || ''} onChange={(e) => setForm({ ...form, cep: e.target.value })} onBlur={buscarCep} className={styles.input} placeholder="38400-000" /></div>
           <div><label className={styles.label}>Número</label><input value={form.numero || ''} onChange={(e) => setForm({ ...form, numero: e.target.value })} className={styles.input} placeholder="123" /></div>
@@ -161,6 +165,9 @@ export default function BlocoEndereco({ form, setForm, cidades: cidadesProp, tit
     <div className="space-y-3">
       <div className="flex justify-between items-center">
         <h4 className={styles.typography.h3}>Endereço {modoVaga ? 'da Vaga' : 'Ativo'} (Estado via Cidade)</h4>
+      </div>
+      {erro && <div className={styles.errorBox}>{erro}</div>}
+      <div className="flex justify-between items-center">
         <div className="flex gap-2 flex-wrap">
           {temToken() && <button type="button" onClick={() => { setEditarId(null); setMostrar(true); }} className={styles.buttonSecondary}>Cadastrar endereço</button>}
           {temToken() && <button type="button" onClick={() => { setEditarId(null); setMostrar(true); }} className={styles.buttonSecondary}>Trocar</button>}

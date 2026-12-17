@@ -24,4 +24,21 @@ export class TrampoRepository extends BaseRepository<TrampoModel> {
       WHERE ${where.join(' AND ')} ORDER BY t.criado_em DESC`;
     const r = await this.query(sql, vals); return r.rows || [];
   }
+  async buscarRawPorVagaEFreela(vagaId: number, freelaId: number): Promise<any | null> {
+    const r = await this.query(`SELECT * FROM trampos WHERE vaga_id = $1 AND freela_id = $2 LIMIT 1`, [vagaId, freelaId]);
+    return (r.rows || [])[0] || null;
+  }
+  async buscarRawPorId(id: number): Promise<any | null> {
+    const r = await this.query(`SELECT * FROM trampos WHERE id = $1`, [id]);
+    return (r.rows || [])[0] || null;
+  }
+  async buscarComTituloVaga(id: number): Promise<any | null> {
+    const r = await this.query(`SELECT t.*, v.titulo FROM trampos t JOIN vagas v ON v.id = t.vaga_id WHERE t.id = $1`, [id]);
+    return (r.rows || [])[0] || null;
+  }
+  async confirmarPresenca(id: number): Promise<any | null> {
+    const r = await this.query(`UPDATE trampos SET presenca_confirmada_em = NOW() WHERE id = $1 RETURNING *`, [id]);
+    return (r.rows || [])[0] || null;
+  }
+
 }

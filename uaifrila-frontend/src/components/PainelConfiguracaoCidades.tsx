@@ -9,20 +9,11 @@ export default function PainelConfiguracaoCidades() {
   const [erro, setErro] = useState('');
 
   const carregar = async () => {
-    setCarregando(true);
+    setCarregando(true); setErro('');
     try {
-      // Tenta instância e estático, compatível com ambos
-      let lista: Cidade[] = [];
-      try {
-        const service = new CidadeService();
-        lista = await service.listarTodas();
-      } catch {
-        lista = await CidadeService.listarTodas();
-      }
-      setCidades(lista);
-    } catch (e:any) { 
-      console.warn('[Cidades] erro', e.message);
-      setErro(e.message); 
+      setCidades(await CidadeService.listarTodas());
+    } catch (e:any) {
+      setErro(e.message);
     } finally { setCarregando(false); }
   };
 
@@ -31,12 +22,7 @@ export default function PainelConfiguracaoCidades() {
   const toggleAtiva = async (cidade: Cidade) => {
     try {
       const novaAtiva = !(cidade.ativa ?? (cidade as any).ativo);
-      try {
-        const service = new CidadeService();
-        await service.atualizarStatus(cidade.id, novaAtiva);
-      } catch {
-        await CidadeService.atualizarStatus(cidade.id, novaAtiva);
-      }
+      await CidadeService.atualizarStatus(cidade.id, novaAtiva);
       await carregar();
     } catch (e:any) { setErro(e.message); }
   };
@@ -55,10 +41,10 @@ export default function PainelConfiguracaoCidades() {
         <div className="mt-6 space-y-3">
           {cidades.map(c => {
             const ativa = (c as any).ativa ?? (c as any).ativo ?? true;
-            const sigla = (c as any).estado_sigla || (c as any).estado || (c as any).sigla || 'MG';
+            const sigla = (c as any).estado_sigla || (c as any).estado || (c as any).sigla || '';
             return (
               <div key={c.id} className={`${styles.cardSmall} flex justify-between items-center`}>
-                <span className="font-black text-sm">{c.nome} - {sigla} {ativa ? '🟢 Ativa' : '🔴 Inativa'}</span>
+                <span className="font-black text-sm">{c.nome}{sigla ? ` - ${sigla}` : ''} {ativa ? '🟢 Ativa' : '🔴 Inativa'}</span>
                 <button onClick={()=>toggleAtiva(c)} className={`${ativa ? styles.buttonDanger : styles.buttonPrimary()} text-xs`}>
                   {ativa ? 'Desativar' : 'Ativar'}
                 </button>

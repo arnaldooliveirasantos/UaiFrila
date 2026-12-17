@@ -1,14 +1,16 @@
 import { BaseService } from './BaseService';
 import { TrampoTurnoRepository } from '../repositories/TrampoTurnoRepository';
 import { TrampoTurnoModel } from '../models/TrampoTurnoModel';
-import { BaseRepository } from '../repositories/BaseRepository';
+import { TrampoRepository } from '../repositories/TrampoRepository';
+import { VagaTurnoRepository } from '../repositories/VagaTurnoRepository';
 export class TrampoTurnoService extends BaseService<TrampoTurnoModel> {
+  private trampoRepo = new TrampoRepository();
+  private vagaTurnoRepo = new VagaTurnoRepository();
   constructor() { super(new TrampoTurnoRepository()); }
   private async buscarTrampo(trampoId: number) {
-    const pool = BaseRepository.getPool() as any;
-    const r = await pool.query(`SELECT * FROM trampos WHERE id = $1`, [trampoId]);
-    if (!r.rows[0]) throw new Error('Trampo não encontrado');
-    return r.rows[0];
+    const trampo = await this.trampoRepo.buscarRawPorId(trampoId);
+    if (!trampo) throw new Error('Trampo não encontrado');
+    return trampo;
   }
   private async garantirParticipante(trampoId: number, usuarioId: number) {
     const t = await this.buscarTrampo(trampoId);
@@ -23,10 +25,9 @@ export class TrampoTurnoService extends BaseService<TrampoTurnoModel> {
   // Chamado quando a candidatura vira trampo (aceite). Idempotente.
   async gerarParaTrampo(trampoId: number, usuarioId: number): Promise<TrampoTurnoModel[]> {
     const trampo = await this.garantirParticipante(trampoId, usuarioId);
-    const pool = BaseRepository.getPool() as any;
-    const rv = await pool.query(`SELECT * FROM vaga_turnos WHERE vaga_id = $1 ORDER BY data, hora_inicio`, [trampo.vaga_id]);
+    const vagaTurnos = await this.vagaTurnoRepo.listarRawPorVaga(Number(trampo.vaga_id));
     const criados: TrampoTurnoModel[] = [];
-    for (const vt of rv.rows || []) {
+    for (const vt of vagaTurnos) {
       const ja = await (this.repo as TrampoTurnoRepository).buscarPorTrampoETurno(trampoId, Number(vt.id));
       if (ja) { criados.push(ja); continue; }
       criados.push(await this.repo.criarGenerico({ trampo_id: trampoId, vaga_turno_id: Number(vt.id), status: 'AGENDADO', valor_servico: Number(vt.valor_servico || 0), valor_transporte: Number(vt.valor_transporte || 0) }));
@@ -72,8 +73,7 @@ export class TrampoTurnoService extends BaseService<TrampoTurnoModel> {
   // contratante do trampo pode acionar.
   async cancelarRestantes(trampoId: number, usuarioId: number, motivo?: string): Promise<TrampoTurnoModel[]> {
     await this.garantirParticipante(trampoId, usuarioId);
-    const pool = BaseRepository.getPool() as any;
-    await pool.query(`UPDATE trampo_turnos SET status = 'CANCELADO', atualizado_em = NOW() WHERE trampo_id = $1 AND status IN ('AGENDADO','EM_ANDAMENTO')`, [trampoId]);
+    await (this.repo as TrampoTurnoRepository).cancelarRestantes(trampoId);
     return await (this.repo as TrampoTurnoRepository).listarPorTrampo(trampoId);
   }
   // Acerto por imprevisto: soma SO os turnos CONCLUIDOS.

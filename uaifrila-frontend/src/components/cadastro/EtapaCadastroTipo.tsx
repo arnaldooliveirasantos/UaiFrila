@@ -13,6 +13,5 @@ export default function EtapaCadastroTipo({ queroTrampar, setQueroTrampar, quero
       </button>
     </div>
     {queroTrampar && queroContratar && <div className="mt-3 text-xs p-3 bg-green-200 border-2 border-black">✨ DUAL</div>}
-    <div className="text-[10px] opacity-50 mt-2">DEBUG: {getTipoChave()} trampar={queroTrampar ? 'sim' : 'nao'} contratar={queroContratar ? 'sim' : 'nao'}</div>
   </>);
 }

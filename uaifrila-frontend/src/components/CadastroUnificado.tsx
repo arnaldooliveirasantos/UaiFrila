@@ -34,7 +34,7 @@ export default function CadastroUnificado({ onCadastro, usuario: usuarioProp, mo
   useEffect(() => {
     const tipo = localStorage.getItem('uaifrila_tipo_cadastro');
     if (tipo) { const checks = UsuarioService.parseTipoParaChecks(tipo); setQueroTrampar(checks.trampar); setQueroContratar(checks.contratar); }
-    apiGetPublic('/api/cidades').then((d: any) => setCidades(d.cidades || d.data || [])).catch(() => {});
+    apiGetPublic('/api/cidades').then((d: any) => setCidades(d.cidades || d.data || [])).catch((e: any) => setErro(e?.message || 'Não foi possível carregar as cidades'));
   }, []);
   useEffect(() => {
     if (modoEdicao && usuarioProp) {
@@ -86,7 +86,7 @@ export default function CadastroUnificado({ onCadastro, usuario: usuarioProp, mo
     setCarregando(true);
     try {
       await apiGetPublic('/api/auth/solicitar-codigo', { method: 'POST', body: JSON.stringify({ email: dadosCadastro.email, tipo: 'cadastro', dadosCadastro }) });
-      try { localStorage.setItem('uaifrila_cadastro_pendente', JSON.stringify(dadosCadastro)); } catch {}
+      try { localStorage.setItem('uaifrila_cadastro_pendente', JSON.stringify(dadosCadastro)); } catch { /* dados seguem por prop para ValidacaoCodigo; storage e so p/ retomada pelo link */ }
       setEtapa('codigo');
     } catch (e: any) { setErro(e.message); } finally { setCarregando(false); }
   };

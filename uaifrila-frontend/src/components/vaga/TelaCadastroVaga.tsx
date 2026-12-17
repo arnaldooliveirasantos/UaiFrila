@@ -7,18 +7,15 @@ import EtapaVagaAgenda from './EtapaVagaAgenda';
 import EtapaVagaEnderecoValores from './EtapaVagaEnderecoValores';
 import EtapaVagaRevisao from './EtapaVagaRevisao';
 import type { VagaForm, CalculoBackend } from './Types';
+import { listarCategoriasComFuncoes } from '../../services/FuncoesService'; // Categorias com funcoes (GET /api/categorias-funcao/com-funcoes).
+import { VariavelService } from '../../services/VariavelService';
+import { VARIAVEIS } from '../../config/VariaveisSistema';
 import type { Turno } from '../TelaAgendaVaga';
 
 // ORQUESTRADOR da vaga: guarda TODO o estado, valida cada etapa e so
 // salva na ultima (POST / PUT /api/vagas). As etapas sao arquivos
 // separados em ./vaga/ e so recebem props - nenhuma etapa salva sozinha.
 // Etapa 2 e a propria TelaAgendaVaga (ver vaga/EtapaVagaAgenda.tsx).
-const TAXAS_DEFAULT = { valor_minimo_vaga: 75.00, comissao_percentual: 10.00 };
-function getMinDateTimeLocal(minutos: number): string {
-  const agora = new Date(); agora.setMinutes(agora.getMinutes() + minutos);
-  const pad = (n: number) => n.toString().padStart(2, '0');
-  return `${agora.getFullYear()}-${pad(agora.getMonth() + 1)}-${pad(agora.getDate())}T${pad(agora.getHours())}:${pad(agora.getMinutes())}`;
-}
 function utcParaInputLocal(utc: string): string {
   if (!utc) return '';
   try { const d = new Date(utc); const pad = (n: number) => n.toString().padStart(2, '0'); return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`; } catch { return ''; }
@@ -32,9 +29,9 @@ export default function TelaCadastroVaga(props: any) {
     valorServicoStr: '75,00', valorServicoNum: 75.00, valorTransporteStr: '15,00', valorTransporteNum: 15,
     enderecoId: null, enderecoAtivo: null, quantidadeVagas: 1, dataLimiteCandidatura: '',
   });
-  const [taxas, setTaxas] = useState(TAXAS_DEFAULT);
-  const [antecedenciaMinutos, setAntecedenciaMinutos] = useState(30);
-  const [minDateTime, setMinDateTime] = useState(getMinDateTimeLocal(30));
+  // Sem valor fixo: taxas e antecedência só existem depois de virem da API.
+  const [taxas, setTaxas] = useState<{ valor_minimo_vaga: number; comissao_percentual: number } | null>(null);
+  const [antecedenciaMinutos, setAntecedenciaMinutos] = useState<number | null>(null);
   const [isEditando, setIsEditando] = useState(false);
   const [vagaEdicao, setVagaEdicao] = useState<any>(null);
   const [carregando, setCarregando] = useState(false);
@@ -44,42 +41,88 @@ export default function TelaCadastroVaga(props: any) {
   const [calculando, setCalculando] = useState(false);
   const [carregandoEnderecoAtivo, setCarregandoEnderecoAtivo] = useState(true);
   const [funcoes, setFuncoes] = useState<any[]>([]);
+  const [categorias, setCategorias] = useState<any[]>([]);
+  const [categoriaId, setCategoriaId] = useState<number | null>(null);
+  const [carregandoCategorias, setCarregandoCategorias] = useState(true);
   const [etapa, setEtapa] = useState(0);
   const ETAPAS_VAGA = ['O que é a vaga', 'Dias e turnos', 'Endereço e valores', 'Revisão'];
   const [turnos, setTurnos] = useState<Turno[]>([]);
   const [carregandoFuncoes, setCarregandoFuncoes] = useState(true);
   const [templates, setTemplates] = useState<any[]>([]);
   const carregarTemplates = async () => {
-    try { const d: any = await apiFetch('/api/vaga-templates'); const lista = d?.data || d || []; setTemplates(Array.isArray(lista) ? lista : []); } catch {}
+    try { const d: any = await apiFetch('/api/vaga-templates'); const lista = d?.data || d || []; setTemplates(Array.isArray(lista) ? lista : []); } catch (e: any) { setErro(e?.message || 'Não foi possível carregar os templates de vaga'); }
   };
   const aplicarTemplate = (id: string) => {
     const tpl = templates.find((x: any) => String(x.id) === String(id));
     if (!tpl) return;
-    setForm((f) => ({ ...f, funcaoId: Number(tpl.funcao_id) || f.funcaoId, titulo: tpl.titulo || f.titulo, descricao: tpl.descricao || f.descricao }));
+    const funcaoDoTpl = Number(tpl.funcao_id) || null;
+    if (funcaoDoTpl) {
+      const cat = categorias.find((c: any) => (c.funcoes || []).some((f: any) => Number(f.id) === funcaoDoTpl));
+      if (cat) { setCategoriaId(Number(cat.id)); setFuncoes(cat.funcoes || []); }
+    }
+    setForm((f) => ({ ...f, funcaoId: funcaoDoTpl || f.funcaoId, titulo: tpl.titulo || f.titulo, descricao: tpl.descricao || f.descricao }));
     setSucesso(`Template "${tpl.nome}" aplicado. Defina os dias e turnos e publique.`);
   };
+  // NOVO FLUXO: carrega CATEGORIAS com funcoes. A lista de funcoes do
+  // formulario comeca VAZIA e so e preenchida quando o usuario escolhe
+  // a categoria (aoTrocarCategoria). Retorna a lista achatada de funcoes
+  // para o fluxo de EDICAO achar a funcao da vaga.
   const carregarFuncoes = async (): Promise<any[]> => {
-    setCarregandoFuncoes(true);
+    setCarregandoFuncoes(true); setCarregandoCategorias(true);
     try {
-      const data = await apiGetPublic('/api/funcoes');
-      const lista = (data.funcoes || data.data || data || []).filter((f: any) => f.ativa !== false && f.ativo !== false);
-      setFuncoes(lista);
-      if (lista.length && !form.funcaoId) setForm(f => ({ ...f, funcaoId: f.funcaoId ?? lista[0].id }));
-      return lista;
-    } catch (e: any) { setErro('Nao foi possivel carregar as funcoes. Tente recarregar a pagina.'); return []; } finally { setCarregandoFuncoes(false); }
+      const lista = await listarCategoriasComFuncoes();
+      // A API devolve linhas planas de categorias_funcao + funcoes
+      // (categoria_id/categoria_nome/funcao_id/funcao_nome); a tela
+      // trabalha com categorias agrupadas e suas funcoes dentro.
+      const mapa = new Map<number, any>();
+      for (const linha of (Array.isArray(lista) ? lista : [])) {
+        const categoriaId = Number(linha.categoria_id);
+        if (!categoriaId) continue;
+        if (!mapa.has(categoriaId)) {
+          mapa.set(categoriaId, { id: categoriaId, nome: linha.categoria_nome, icone: linha.icone ?? null, funcoes: [] });
+        }
+        if (linha.funcao_id) {
+          mapa.get(categoriaId).funcoes.push({ id: Number(linha.funcao_id), nome: linha.funcao_nome, categoria_id: categoriaId });
+        }
+      }
+      const cats = Array.from(mapa.values());
+      setCategorias(cats);
+      setFuncoes([]);
+      return cats.flatMap((c: any) => c.funcoes || []);
+    } catch (e: any) { setErro('Nao foi possivel carregar as categorias. Tente recarregar a pagina.'); return []; }
+    finally { setCarregandoFuncoes(false); setCarregandoCategorias(false); }
   };
+  const aoTrocarCategoria = (id: number | null) => {
+    setCategoriaId(id);
+    const cat = categorias.find((c: any) => Number(c.id) === Number(id));
+    setFuncoes(cat ? (cat.funcoes || []) : []);
+    // Trocar a categoria limpa a funcao (a anterior era de outra categoria).
+    // Titulo/descricao digitados sao mantidos.
+    setForm((f: any) => ({ ...f, funcaoId: null }));
+  };
+  // Templates filtrados pela FUNCAO escolhida (vazio ate escolher a funcao).
+  // Templates da categoria selecionada: vaga_templates liga na funcao,
+  // entao entram os templates de todas as funcoes da categoria. Com a
+  // funcao escolhida, a lista estreita para os templates dela.
+  const templatesDaFuncao = form.funcaoId
+    ? templates.filter((t: any) => Number(t.funcao_id) === Number(form.funcaoId))
+    : categoriaId
+      ? templates.filter((t: any) => funcoes.some((f: any) => Number(f.id) === Number(t.funcao_id)))
+      : [];
   const carregarVariaveis = async () => {
     try {
-      const data = await apiFetch('/api/variaveis');
-      const vars = data.variaveis || data.data || data || [];
-      const find = (ch: string) => vars.find((x: any) => x.chave === ch);
-      setTaxas({
-        valor_minimo_vaga: parseFloat(find('VALOR_MINIMO_VAGA')?.valor_numerico || '75'),
-        comissao_percentual: parseFloat((find('COMISSAO_PLATAFORMA_PERCENTUAL') || find('COMISSAO_APLICATIVO') || find('TAXA_PLATAFORMA_PERCENTUAL'))?.valor_numerico || '10'),
-      });
-      const ant = find('VAGA_ANTECEDENCIA_MINUTOS');
-      if (ant) { const min = parseInt(ant.valor_numerico || ant.valor); if (min > 0) { setAntecedenciaMinutos(min); setMinDateTime(getMinDateTimeLocal(min)); } }
-    } catch {}
+      const variaveis = new VariavelService();
+      const [valorMinimo, comissao, antecedencia] = await Promise.all([
+        variaveis.buscarNumero(VARIAVEIS.VALOR_MINIMO_VAGA),
+        variaveis.buscarComissaoPlataforma(),
+        variaveis.buscarNumero(VARIAVEIS.VAGA_ANTECEDENCIA_MINUTOS),
+      ]);
+      if (!(antecedencia > 0)) throw new Error('VAGA_ANTECEDENCIA_MINUTOS deve ser maior que zero');
+      setTaxas({ valor_minimo_vaga: valorMinimo, comissao_percentual: comissao });
+      setAntecedenciaMinutos(antecedencia);
+    } catch (e: any) {
+      setErro(e?.message || 'Não foi possível carregar as variáveis da vaga');
+    }
   };
   // EDICAO: o objeto do mural NAO traz a lista de turnos nem o objeto
   // completo do endereco - so endereco_id + campos soltos. Por isso a edicao
@@ -99,7 +142,7 @@ export default function TelaCadastroVaga(props: any) {
       if (Array.isArray(lista) && lista.length) {
         setTurnos(lista.map((x: any) => ({ data: String(x.data).slice(0, 10), hora_inicio: String(x.hora_inicio).slice(0, 5), hora_fim: String(x.hora_fim).slice(0, 5), valor_servico: Number(x.valor_servico || 0), valor_transporte: Number(x.valor_transporte || 0) })));
       }
-    } catch (e: any) { console.warn('[TelaCadastroVaga] Falha ao carregar turnos da vaga', e?.message); }
+    } catch (e: any) { setErro(`Não foi possível carregar os turnos da vaga: ${e?.message || 'erro'}`); }
     let enderecoId = enderecoIdMural;
     if (!enderecoId) {
       try {
@@ -107,32 +150,23 @@ export default function TelaCadastroVaga(props: any) {
         const vinc = dVinc?.data || dVinc?.enderecos || dVinc?.enderecos_vaga || dVinc || [];
         const primeiro = Array.isArray(vinc) ? vinc[0] : vinc;
         enderecoId = Number(primeiro?.endereco_id ?? primeiro?.enderecoId) || null;
-      } catch (e: any) { console.warn('[TelaCadastroVaga] Falha ao carregar vinculo endereco-vaga', e?.message); }
+      } catch (e: any) { setErro(`Não foi possível carregar o vínculo de endereço da vaga: ${e?.message || 'erro'}`); }
     }
     if (enderecoId) {
       try {
         const dEnd: any = await apiFetch(`/api/enderecos/${enderecoId}`);
         const end = dEnd?.data || dEnd?.endereco || dEnd || null;
         if (end?.id) setForm((f) => ({ ...f, enderecoId: end.id, enderecoAtivo: end }));
-      } catch (e: any) { console.warn('[TelaCadastroVaga] Falha ao carregar endereco da vaga', e?.message); }
+      } catch (e: any) { setErro(`Não foi possível carregar o endereço da vaga: ${e?.message || 'erro'}`); }
     }
   };
   const carregarEnderecoAtivoAutomatico = async () => {
     setCarregandoEnderecoAtivo(true);
     try {
-      let data: any = null;
-      try { data = await apiFetch('/api/enderecos/ativo'); } catch { try { data = await apiFetch('/api/enderecos/meus'); } catch { data = null; } }
-      let end: any = null;
-      if (data) {
-        if (data.data) end = Array.isArray(data.data) ? data.data[0] : data.data;
-        else if (data.endereco) end = data.endereco;
-        else if (Array.isArray(data)) end = data[0] || null;
-        else end = data;
-        if (Array.isArray(end)) end = end.find((e: any) => e.ativo) || end[0] || null;
-        else if (data.enderecos && Array.isArray(data.enderecos)) end = data.enderecos.find((e: any) => e.ativo) || data.enderecos[0] || null;
-      }
+      const data: any = await apiFetch('/api/enderecos/ativo');
+      const end = data?.data ?? data?.endereco ?? null;
       if (end?.id) setForm(f => ({ ...f, enderecoId: end.id, enderecoAtivo: end }));
-    } catch (e: any) { console.warn('[TelaCadastroVaga] Sem endereco ativo', e.message); } finally { setCarregandoEnderecoAtivo(false); }
+    } catch (e: any) { setErro(e?.message || 'Não foi possível carregar seu endereço ativo'); } finally { setCarregandoEnderecoAtivo(false); }
   };
   const turnosOrdenados = [...turnos].sort((a, b) => (a.data < b.data ? -1 : a.data > b.data ? 1 : a.hora_inicio < b.hora_inicio ? -1 : 1));
   const valorTotalTurnos = turnosOrdenados.reduce((s, x) => s + (Number(x.valor_servico) || 0), 0);
@@ -169,6 +203,8 @@ export default function TelaCadastroVaga(props: any) {
             const valorTransp = Number(vagaLocal.valor_transporte || 0);
             const listaFuncoes = await carregarFuncoes();
             const funcaoIdEdicao = Number(vagaLocal.funcao_id ?? vagaLocal.funcaoId) || listaFuncoes.find((f: any) => String(f.nome).toLowerCase() === String(vagaLocal.funcao || '').toLowerCase())?.id || listaFuncoes[0]?.id || null;
+            const catEdicao = categorias.find((c: any) => (c.funcoes || []).some((f: any) => Number(f.id) === Number(funcaoIdEdicao)));
+            if (catEdicao) { setCategoriaId(Number(catEdicao.id)); setFuncoes(catEdicao.funcoes || []); }
             const enderecoIdMural = Number(vagaLocal.endereco_id) || null;
             const enderecoMural = enderecoIdMural ? { id: enderecoIdMural, logradouro: vagaLocal.logradouro || '', numero: vagaLocal.numero || '', bairro: (vagaLocal.endereco_completo || '').split(',')[1]?.trim() || '', cep: vagaLocal.cep || '', cidade_nome: vagaLocal.cidade_nome || '', estado_sigla: vagaLocal.cidade_estado || '', endereco_completo: vagaLocal.endereco_completo || '', latitude: vagaLocal.endereco_latitude ?? null, longitude: vagaLocal.endereco_longitude ?? null } : null;
             setForm(f => ({
@@ -190,19 +226,21 @@ export default function TelaCadastroVaga(props: any) {
             carregarDadosEdicaoDaApi(Number(vagaLocal.id), enderecoIdMural);
             return;
           }
-        } catch {}
+        } catch (e: any) { setErro(`Não foi possível abrir a edição da vaga: ${e?.message || 'erro'}`); }
       }
       carregarFuncoes(); carregarTemplates(); carregarEnderecoAtivoAutomatico();
     };
     init();
   }, []);
   const validar = () => {
+    if (!categoriaId) return 'Selecione a categoria';
     if (!form.funcaoId) return 'Selecione a funcao';
     if (!form.titulo || form.titulo.trim().length < 5) return 'Titulo minimo 5 caracteres';
     if (!form.descricao || form.descricao.trim().length < 10) return 'Descricao minima 10 caracteres';
     if (!turnos.length) return 'Defina os dias e turnos da vaga';
+    if (antecedenciaMinutos === null) return 'Variáveis da vaga ainda não carregadas';
     if (!isEditando && inicioWall) { const agora = new Date(); agora.setMinutes(agora.getMinutes() + antecedenciaMinutos); if (new Date(inicioWall) < agora) return `Entrada deve ser > agora + ${antecedenciaMinutos}min`; }
-    if (calculoBackend && !calculoBackend.valor_minimo_valido) return calculoBackend.mensagem_validacao || `Valor mínimo R$ ${taxas.valor_minimo_vaga.toFixed(2)}`;
+    if (calculoBackend && !calculoBackend.valor_minimo_valido) return calculoBackend.mensagem_validacao || (taxas ? `Valor mínimo R$ ${taxas.valor_minimo_vaga.toFixed(2)}` : 'Valor mínimo não carregado');
     if (!Number(form.quantidadeVagas) || Number(form.quantidadeVagas) < 1 || Number(form.quantidadeVagas) > 20) return 'Quantidade de vagas deve ser entre 1 e 20';
     if (form.dataLimiteCandidatura && new Date(form.dataLimiteCandidatura).getTime() < Date.now()) return 'Data limite para candidatar deve ser no futuro';
     if (!form.enderecoId) return 'Selecione um endereço ativo - cadastre um endereço em Perfil se não tiver';
@@ -227,14 +265,15 @@ export default function TelaCadastroVaga(props: any) {
       if (!turnos.length) return 'Defina os dias e turnos da vaga';
       if (turnos.some((x: any) => !(Number(x.valor_servico) > 0))) return 'Todo turno precisa de valor do serviço maior que R$ 0';
       if (turnos.some((x: any) => !x.data || !x.hora_inicio || !x.hora_fim)) return 'Todo turno precisa de data, início e fim';
+      if (antecedenciaMinutos === null) return 'Variáveis da vaga ainda não carregadas';
       if (!isEditando && inicioWall) { const agora = new Date(); agora.setMinutes(agora.getMinutes() + antecedenciaMinutos); if (new Date(inicioWall) < agora) return `Entrada deve ser > agora + ${antecedenciaMinutos}min`; }
-      if (calculoBackend && !calculoBackend.valor_minimo_valido) return calculoBackend.mensagem_validacao || `Valor mínimo R$ ${taxas.valor_minimo_vaga.toFixed(2)}`;
+      if (calculoBackend && !calculoBackend.valor_minimo_valido) return calculoBackend.mensagem_validacao || (taxas ? `Valor mínimo R$ ${taxas.valor_minimo_vaga.toFixed(2)}` : 'Valor mínimo não carregado');
       return null;
     }
     if (n === 2) {
       if (!form.enderecoId) return 'Selecione um endereço ativo - cadastre um endereço em Perfil se não tiver';
       if (valorTotalTurnos <= 0) return 'Valor do serviço deve ser maior que R$ 0 - volte e defina os dias e turnos';
-      if (calculoBackend && !calculoBackend.valor_minimo_valido) return calculoBackend.mensagem_validacao || `Valor mínimo R$ ${taxas.valor_minimo_vaga.toFixed(2)}`;
+      if (calculoBackend && !calculoBackend.valor_minimo_valido) return calculoBackend.mensagem_validacao || (taxas ? `Valor mínimo R$ ${taxas.valor_minimo_vaga.toFixed(2)}` : 'Valor mínimo não carregado');
       return null;
     }
     return validar();
@@ -276,8 +315,10 @@ export default function TelaCadastroVaga(props: any) {
         {sucesso && <div className={`${styles.successBox} mt-4`}>{sucesso}</div>}
         <WizardIndicador etapas={ETAPAS_VAGA} etapa={etapa} />
         <div className="space-y-5 mt-6">
-          {etapa === 0 && <EtapaVagaDados form={form} setForm={setForm} funcoes={funcoes} carregandoFuncoes={carregandoFuncoes} templates={templates} aplicarTemplate={aplicarTemplate} />}
-          {etapa === 1 && <EtapaVagaAgenda turnos={turnos} onConfirmar={(novos: Turno[]) => { setTurnos(novos); setErro(''); setEtapa(2); }} onCancelar={() => { setErro(''); setEtapa(0); }} etapas={ETAPAS_VAGA} etapa={etapa} antecedenciaMinutos={antecedenciaMinutos} />}
+          {etapa === 0 && <EtapaVagaDados form={form} setForm={setForm} categorias={categorias} categoriaId={categoriaId} onTrocarCategoria={aoTrocarCategoria} funcoes={funcoes} carregandoFuncoes={carregandoFuncoes || carregandoCategorias} templates={templatesDaFuncao} aplicarTemplate={aplicarTemplate} />}
+          {etapa === 1 && (antecedenciaMinutos === null
+            ? <div className={styles.errorBox}>Carregando variáveis da vaga...</div>
+            : <EtapaVagaAgenda turnos={turnos} onConfirmar={(novos: Turno[]) => { setTurnos(novos); setErro(''); setEtapa(2); }} onCancelar={() => { setErro(''); setEtapa(0); }} etapas={ETAPAS_VAGA} etapa={etapa} antecedenciaMinutos={antecedenciaMinutos} />)}
           {etapa === 2 && <EtapaVagaEnderecoValores form={form} setForm={setForm} carregandoEnderecoAtivo={carregandoEnderecoAtivo} turnos={turnos} turnosOrdenados={turnosOrdenados} valorTotalTurnos={valorTotalTurnos} calculoBackend={calculoBackend} />}
           {etapa === 3 && <EtapaVagaRevisao form={form} turnos={turnos} turnosOrdenados={turnosOrdenados} valorTotalTurnos={valorTotalTurnos} calculoBackend={calculoBackend} />}
           {etapa !== 1 && <WizardNavegacao etapas={ETAPAS_VAGA} etapa={etapa} onVoltar={voltarEtapa} onAvancar={avancarEtapa} onFinalizar={publicar} finalizarLabel={carregando ? 'Publicando...' : isEditando ? 'Atualizar Vaga' : 'Publicar Vaga'} carregando={carregando} podeFinalizar={!!form.enderecoId && !!form.funcaoId} />}

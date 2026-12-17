@@ -60,10 +60,27 @@ async function lerErro(res: Response, path: string) {
   try {
     const j = await res.json();
     msg = j.erro || j.message || j.error || msg;
-  } catch {}
-  return new Error(msg);
+  } catch { /* corpo nao-JSON: mantem a mensagem com o status */ }
+  const erro = new Error(msg) as Error & { status?: number };
+  erro.status = res.status;
+  return erro;
 }
-// Rotas protegidas - exigem token. Se 401, limpa auth e lança erro (o App redireciona para login).
+// Evento global de sessao expirada: qualquer tela do App escuta e
+// redireciona para a landing. Disparado UMA vez por rajada de 401.
+export const EVENTO_SESSAO_EXPIRADA = 'uaifrila:sessao-expirada';
+let sessaoExpiradaAvisada = false;
+function avisarSessaoExpirada() {
+  if (sessaoExpiradaAvisada) return;
+  sessaoExpiradaAvisada = true;
+  clearAuth();
+  window.dispatchEvent(new CustomEvent(EVENTO_SESSAO_EXPIRADA));
+  // Libera o proximo aviso depois que a tela trocar.
+  setTimeout(() => { sessaoExpiradaAvisada = false; }, 1000);
+}
+// Rotas protegidas - exigem token. Se 401 COM TOKEN, a sessao expirou:
+// limpa o auth, avisa o App (que vai para a landing) e lanca o erro.
+// Sem token enviado, 401 NAO dispara nada (rota publica sem login,
+// tela de login/validacao sem sessao — nao e erro de token).
 export async function apiFetch(
   path: string,
   options: RequestInit = {},
@@ -78,11 +95,7 @@ export async function apiFetch(
     },
   });
   if (!res.ok) {
-    // NÃO limpa auth em 401 de rota pública (mural/abertas/cidades/estados).
-    // ANTES: qualquer 401 (ex: mural sem token) fazia clearAuth() e apagava o token válido,
-    // aí auth/me, minhas e tipos-usuario também davam 401 em cascata.
-    // AGORA: só limpa quando o 401 é do /auth/me (token realmente inválido).
-    if (res.status === 401 && path.includes("/auth/me")) clearAuth();
+    if (res.status === 401 && token) avisarSessaoExpirada();
     throw await lerErro(res, path);
   }
   return res.json();

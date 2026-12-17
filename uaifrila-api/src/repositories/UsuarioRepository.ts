@@ -29,4 +29,9 @@ export class UsuarioRepository extends BaseRepository<UsuarioModel> {
     await this.query(`UPDATE usuarios SET email = $2, cpf = $3, nome_completo = 'Usuario Cancelado', cnpj = NULL, nome_fantasia = NULL, senha_hash = NULL, status_usuario_id = $1, cancelado_em = NOW(), cancelado_por = 'PROPRIO_USUARIO_LINK', atualizado_em = NOW() WHERE id = $4`,
       [statusCanceladoId, `${id}@cancelado.com`, String(id), id]);
   }
+  async buscarDadosPixPorId(id: number): Promise<any | null> {
+    const r = await this.query(`SELECT id, nome_completo, cpf, email FROM usuarios WHERE id = $1`, [id]);
+    return (r.rows || [])[0] || null;
+  }
+
 }

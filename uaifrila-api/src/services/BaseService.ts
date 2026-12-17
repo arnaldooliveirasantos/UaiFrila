@@ -114,18 +114,13 @@ export abstract class BaseService<T extends BaseModel = any> {
 
   protected async buscarPorCampo(campo: string, valor: any): Promise<T | null> {
     try {
-      const r = this.getRepo();
-      const result = await r.query(`SELECT * FROM ${r.tableName} WHERE ${campo} = $1 LIMIT 1`, [valor]);
-      const rows = result.rows || result;
-      return rows[0] ? r.mapRow(rows[0]) : null;
+      return await this.getRepo().buscarPorCampo(campo, valor);
     } catch (e: any) { this.handleError(e, `${this.constructor.name}.buscarPorCampo`); }
   }
 
   protected async listarPorCampo(campo: string, valor: any): Promise<T[]> {
     try {
-      const r = this.getRepo();
-      const result = await r.query(`SELECT * FROM ${r.tableName} WHERE ${campo} = $1 ORDER BY id`, [valor]);
-      return r.mapRows(result.rows || result);
+      return await this.getRepo().listarPorCampo(campo, valor);
     } catch (e: any) { this.handleError(e, `${this.constructor.name}.listarPorCampo`); }
   }
 }
