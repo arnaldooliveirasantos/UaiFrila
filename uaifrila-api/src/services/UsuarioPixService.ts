@@ -1,4 +1,5 @@
 import { UsuarioPixRepository } from '../repositories/UsuarioPixRepository';
+import { UsuarioRepository } from '../repositories/UsuarioRepository';
 import { UsuarioPixModel } from '../models/UsuarioPixModel';
 import { BaseService } from './BaseService';
 
@@ -17,6 +18,7 @@ function validarChave(tipo: string, chave: string): string | null {
 
 export class UsuarioPixService extends BaseService<UsuarioPixModel> {
   protected repository: UsuarioPixRepository;
+  private usuarioRepo = new UsuarioRepository();
 
   constructor() {
     super();
@@ -47,9 +49,7 @@ export class UsuarioPixService extends BaseService<UsuarioPixModel> {
       const chavePix = String(dados?.chave_pix ?? dados?.chavePix ?? '').trim();
       const erroFormato = pixValSvc.validarFormato(tipo, chavePix);
       if (erroFormato) throw new Error(erroFormato);
-      const pool = (await import('../repositories/BaseRepository')).BaseRepository.getPool() as any;
-      const ru = await pool.query(`SELECT id, nome_completo, cpf, email FROM usuarios WHERE id = $1`, [usuarioId]);
-      const usuarioDb = ru.rows[0];
+      const usuarioDb = await this.usuarioRepo.buscarDadosPixPorId(usuarioId);
       if (!usuarioDb) throw new Error('Usuário não encontrado');
       const existencia = await pixValSvc.verificarExistencia(chavePix);
       if (existencia.verificavel && existencia.existe === false) throw new Error('Dados inválidos — esta chave Pix não existe. Confira e tente de novo.');

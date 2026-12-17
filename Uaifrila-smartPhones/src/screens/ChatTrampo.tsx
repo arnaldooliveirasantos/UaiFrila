@@ -1,15 +1,20 @@
 import React, { useEffect, useState } from 'react';
 import { View, Text, ScrollView, TouchableOpacity, TextInput, ActivityIndicator } from 'react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { useMostrarAoArrastar } from '../hooks/useMostrarAoArrastar';
 import { useTheme } from '../context/ThemeContext';
 import { apiFetch } from '../services/api';
-
 // APP — Chat do trampo. Mesma API do site:
 // GET /api/conversas/minhas | GET /api/conversas/:id/mensagens
 // POST /api/conversas/:id/mensagens { texto } | POST /api/conversas/:id/lida
 // Aceita route.params.conversaId para abrir direto; senao mostra a lista.
 // Atualiza as mensagens a cada 5s enquanto a conversa esta aberta.
+// NOVO MODELO: lista compacta com inicial + hora; conversa com bolhas e
+// campo de texto FIXO embaixo com botao enviar redondo pequeno.
 export function ChatTrampo({ route }: any) {
-  const { styles } = useTheme();
+  const { styles, theme } = useTheme();
+  const insets = useSafeAreaInsets();
+  const { visivel, onScroll } = useMostrarAoArrastar();
   const [conversas, setConversas] = useState<any[]>([]);
   const [ativa, setAtiva] = useState<any>(null);
   const [mensagens, setMensagens] = useState<any[]>([]);
@@ -53,20 +58,44 @@ export function ChatTrampo({ route }: any) {
   };
   if (carregando) return (<View style={styles.scroll}><ActivityIndicator /></View>);
   return (
-    <ScrollView contentContainerStyle={styles.scroll}>
-      <Text style={styles.title}>Chat</Text>
-      {!!erro && <Text style={styles.errorText}>{erro}</Text>}
-      {!ativa && (<View>
-        {!conversas.length && <Text style={styles.subtitle}>Nenhuma conversa ainda. Aceite um trampo ou seja aceito em um trampo para conversar aqui.</Text>}
-        {conversas.map((c: any) => (<TouchableOpacity key={c.id} onPress={() => abrir(c)} style={styles.card}><Text style={styles.subtitle}>{c.outro_nome || c.trampo_titulo || ('Trampo #' + (c.trampo_id ?? '?'))}</Text><Text style={styles.subtitle}>Conversa #{c.id}</Text></TouchableOpacity>))}
-      </View>)}
-      {!!ativa && (<View>
-        <TouchableOpacity onPress={() => setAtiva(null)}><Text style={styles.linkText}>‹ Voltar para conversas</Text></TouchableOpacity>
-        <Text style={styles.subtitle}>{ativa.outro_nome || ativa.trampo_titulo || ('Conversa #' + ativa.id)}</Text>
-        {mensagens.map((m: any) => (<View key={m.id} style={[styles.card, Number(m.remetente_id ?? m.remetenteId) === usuarioId ? { backgroundColor: '#FFC700' } : null]}><Text style={styles.subtitle}>{m.texto}</Text></View>))}
-        <TextInput value={texto} onChangeText={setTexto} placeholder="Escreva sua mensagem..." style={styles.input} />
-        <TouchableOpacity onPress={enviar} style={styles.buttonPrimary}><Text style={styles.buttonPrimaryText}>Enviar</Text></TouchableOpacity>
-      </View>)}
-    </ScrollView>
+    <View style={{ flex: 1 }}>
+      <ScrollView onScroll={onScroll} scrollEventThrottle={16} contentContainerStyle={[styles.scroll, { paddingBottom: ativa ? 110 : 32 }]}>
+        <Text style={styles.title}>Chat</Text>
+        {!!erro && <Text style={styles.errorText}>{erro}</Text>}
+        {!ativa && (<View>
+          {!conversas.length && <Text style={styles.subtitle}>Nenhuma conversa ainda. Aceite um trampo ou seja aceito em um trampo para conversar aqui.</Text>}
+          {conversas.map((c: any) => {
+            const nome = c.outro_nome || c.trampo_titulo || ('Trampo #' + (c.trampo_id ?? '?'));
+            return (<TouchableOpacity key={c.id} onPress={() => abrir(c)} style={[styles.card, { flexDirection: 'row', alignItems: 'center', gap: 12 }]}>
+              <View style={{ width: 44, height: 44, borderRadius: 22, backgroundColor: '#FFC700', alignItems: 'center', justifyContent: 'center' }}>
+                <Text style={{ fontWeight: '900', fontSize: 18, color: '#000' }}>{String(nome).charAt(0).toUpperCase()}</Text>
+              </View>
+              <View style={{ flex: 1 }}>
+                <Text style={styles.subtitle} numberOfLines={1}>{nome}</Text>
+                <Text style={styles.subtitle} numberOfLines={1}>{c.ultima_mensagem || ('Conversa #' + c.id)}</Text>
+              </View>
+            </TouchableOpacity>);
+          })}
+        </View>)}
+        {!!ativa && (<View>
+          <TouchableOpacity onPress={() => setAtiva(null)} style={{ alignSelf: 'flex-start', marginBottom: 8 }}><Text style={styles.linkText}>‹ Voltar para conversas</Text></TouchableOpacity>
+          <Text style={styles.subtitle}>{ativa.outro_nome || ativa.trampo_titulo || ('Conversa #' + ativa.id)}</Text>
+          {mensagens.map((m: any) => {
+            const minha = Number(m.remetente_id ?? m.remetenteId) === usuarioId;
+            return (<View key={m.id} style={{ alignSelf: minha ? 'flex-end' : 'flex-start', maxWidth: '85%', backgroundColor: minha ? '#FFC700' : theme.card, borderWidth: 1, borderColor: theme.border, borderRadius: 12, padding: 10, marginVertical: 4 }}>
+              <Text style={{ color: minha ? '#000' : theme.text }}>{m.texto}</Text>
+            </View>);
+          })}
+        </View>)}
+      </ScrollView>
+      {!!ativa && (
+        <View style={{ position: 'absolute', left: 0, right: 0, bottom: 0, flexDirection: 'row', gap: 8, alignItems: 'center', paddingHorizontal: 16, paddingVertical: 12, paddingBottom: 24 + insets.bottom, borderTopWidth: 1, borderTopColor: theme.border, backgroundColor: theme.card, transform: [{ translateY: visivel ? 0 : 140 }], opacity: visivel ? 1 : 0 }} pointerEvents={visivel ? 'auto' : 'none'}>
+          <TextInput value={texto} onChangeText={setTexto} placeholder="Escreva sua mensagem..." style={[styles.input, { flex: 1, marginBottom: 0 }]} onSubmitEditing={enviar} />
+          <TouchableOpacity onPress={enviar} style={{ width: 48, height: 48, borderRadius: 24, backgroundColor: '#FFC700', alignItems: 'center', justifyContent: 'center' }} accessibilityLabel='Enviar mensagem'>
+            <Text style={{ fontSize: 20, fontWeight: '900', color: '#000' }}>➤</Text>
+          </TouchableOpacity>
+        </View>
+      )}
+    </View>
   );
 }

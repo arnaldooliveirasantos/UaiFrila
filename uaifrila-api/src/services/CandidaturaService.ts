@@ -2,7 +2,7 @@ import { BaseService } from './BaseService';
 import { CandidaturaRepository } from '../repositories/CandidaturaRepository';
 import { VariavelSistemaService } from './VariavelSistemaService';
 import { NotificacaoService } from './NotificacaoService';
-import { BaseRepository } from '../repositories/BaseRepository';
+import { VagaRepository } from '../repositories/VagaRepository';
 import { VagaService } from './VagaService';
 import { TrampoService } from './TrampoService';
 import { TrampoTurnoService } from './TrampoTurnoService';
@@ -14,9 +14,11 @@ import { TrampoTurnoService } from './TrampoTurnoService';
 // Preenchidas = SELECIONADO + ACEITA. Restantes = quantidade - preenchidas.
 // Quando abre vaga (recusa, expiração, cancelamento), o 1o da fila é chamado automaticamente.
 export class CandidaturaService extends BaseService<any> {
+  private vagaRepo = new VagaRepository();
   private variavelSvc = new VariavelSistemaService();
   private notificacaoService = new NotificacaoService();
   constructor() { super(new CandidaturaRepository()); }
+  private get candidaturaRepo(): CandidaturaRepository { return this.getRepo() as CandidaturaRepository; }
 
   private async prazoConfirmacaoHoras(): Promise<number> {
     try { return await this.variavelSvc.buscarNumeroObrigatorio('PRAZO_CONFIRMACAO_SELECAO_HORAS'); } catch (e: any) { console.error('[CandidaturaService.prazoConfirmacaoHoras] Variavel PRAZO_CONFIRMACAO_SELECAO_HORAS ausente', e); throw e; }
@@ -25,54 +27,44 @@ export class CandidaturaService extends BaseService<any> {
     try { return await this.variavelSvc.buscarNumeroObrigatorio('LIMITE_CANDIDATURAS_PENDENTES'); } catch (e: any) { console.error('[CandidaturaService.limitePendentes] Variavel LIMITE_CANDIDATURAS_PENDENTES ausente', e); throw e; }
   }
   private async vagaDe(vagaId: number): Promise<any> {
-    const pool = BaseRepository.getPool() as any;
-    const r = await pool.query(`SELECT v.*, sv.chave as status_chave FROM vagas v LEFT JOIN status_vaga sv ON sv.id = v.status_vaga_id WHERE v.id = $1`, [vagaId]);
-    return r.rows[0] || null;
+    return await this.vagaRepo.buscarComStatusChave(vagaId);
   }
   private async contarPreenchidas(vagaId: number): Promise<number> {
-    const pool = BaseRepository.getPool() as any;
-    const r = await pool.query(`SELECT COUNT(*)::int AS n FROM candidaturas WHERE vaga_id = $1 AND status IN ('SELECIONADO','ACEITA')`, [vagaId]);
-    return Number(r.rows[0]?.n || 0);
+    return await this.candidaturaRepo.contarPreenchidas(vagaId);
   }
   // Status da vaga derivado da seleção. Não mexe em EM_ANDAMENTO / FINALIZADA / CANCELADA / FECHADA.
   private async atualizarStatusVaga(vagaId: number): Promise<void> {
-    const pool = BaseRepository.getPool() as any;
     const vaga = await this.vagaDe(vagaId);
     if (!vaga) return;
     const chave = String(vaga.status_chave || '').toUpperCase();
     if (['EM_ANDAMENTO', 'FINALIZADA', 'CANCELADA', 'FECHADA'].includes(chave)) return;
-    const r = await pool.query(`SELECT COUNT(*) FILTER (WHERE status = 'SELECIONADO')::int AS sel, COUNT(*) FILTER (WHERE status = 'ACEITA')::int AS ace, COUNT(*) FILTER (WHERE status IN ('PENDENTE','LISTA_ESPERA'))::int AS pend FROM candidaturas WHERE vaga_id = $1`, [vagaId]);
-    const { sel, ace, pend } = r.rows[0] || { sel: 0, ace: 0, pend: 0 };
+    const { sel, ace, pend } = await this.candidaturaRepo.contarParaStatusVaga(vagaId);
     let novo = 'AGUARDANDO_CANDIDATURA';
     if (sel > 0) novo = 'AGUARDANDO_CONFIRMACAO';
     else if (ace > 0) novo = 'ACEITA';
     else if (pend > 0) novo = 'AGUARDANDO_ACEITE';
     if (novo === chave) return;
-    const rs = await pool.query(`SELECT id FROM status_vaga WHERE chave = $1`, [novo]);
-    if (rs.rows[0]) await pool.query(`UPDATE vagas SET status_vaga_id = $1 WHERE id = $2`, [rs.rows[0].id, vagaId]);
+    await this.vagaRepo.atualizarStatusPorChaveSeExistir(vagaId, novo);
   }
   // Renumera a fila (1, 2, 3...) na ordem de chegada, sem buracos.
   private async renumerarFila(vagaId: number): Promise<void> {
-    const pool = BaseRepository.getPool() as any;
-    const r = await pool.query(`SELECT id FROM candidaturas WHERE vaga_id = $1 AND status = 'LISTA_ESPERA' ORDER BY COALESCE(posicao_lista_espera, 999999), criado_em ASC`, [vagaId]);
-    for (let i = 0; i < r.rows.length; i++) {
-      await pool.query(`UPDATE candidaturas SET posicao_lista_espera = $2 WHERE id = $1`, [r.rows[i].id, i + 1]);
+    const fila = await this.candidaturaRepo.listarIdsListaEspera(vagaId);
+    for (let i = 0; i < fila.length; i++) {
+      await this.candidaturaRepo.atualizarPosicaoListaEspera(Number(fila[i].id), i + 1);
     }
   }
   // Chama o 1o da fila: vira SELECIONADO com prazo novo. Retorna a candidatura chamada (ou null).
   private async promoverProximo(vagaId: number): Promise<any | null> {
-    const pool = BaseRepository.getPool() as any;
     const vaga = await this.vagaDe(vagaId);
     if (!vaga) return null;
     const preenchidas = await this.contarPreenchidas(vagaId);
     const quantidade = Number(vaga.quantidade_vagas || 1);
     if (preenchidas >= quantidade) return null;
-    const r = await pool.query(`SELECT * FROM candidaturas WHERE vaga_id = $1 AND status = 'LISTA_ESPERA' ORDER BY COALESCE(posicao_lista_espera, 999999), criado_em ASC LIMIT 1`, [vagaId]);
-    const cand = r.rows[0];
+    const cand = await this.candidaturaRepo.buscarPrimeiroListaEspera(vagaId);
     if (!cand) return null;
     const prazoHoras = await this.prazoConfirmacaoHoras();
     const prazo = new Date(Date.now() + prazoHoras * 3600 * 1000);
-    await pool.query(`UPDATE candidaturas SET status = 'SELECIONADO', posicao_lista_espera = NULL, prazo_resposta_ate = $2 WHERE id = $1`, [cand.id, prazo]);
+    await this.candidaturaRepo.selecionar(Number(cand.id), prazo);
     await this.renumerarFila(vagaId);
     await this.atualizarStatusVaga(vagaId);
     const freelaId = cand.freela_id || cand.usuario_id;
@@ -80,27 +72,21 @@ export class CandidaturaService extends BaseService<any> {
     return { ...cand, status: 'SELECIONADO', prazo_resposta_ate: prazo, posicao_lista_espera: null };
   }
   private async buscarCandidatura(id: number): Promise<any> {
-    const pool = BaseRepository.getPool() as any;
-    const r = await pool.query(`SELECT c.*, v.contratante_id, v.titulo as vaga_titulo, v.quantidade_vagas FROM candidaturas c JOIN vagas v ON v.id = c.vaga_id WHERE c.id = $1`, [id]);
-    return r.rows[0] || null;
+    return await this.candidaturaRepo.buscarComVagaQuantidade(id);
   }
 
   async listarPorVaga(vagaId: number): Promise<any[]> {
     await this.processarPrazos();
-    const r = this.getRepo() as CandidaturaRepository;
-    if (typeof (r as any).listarPorVaga === 'function') return await (r as any).listarPorVaga(vagaId);
-    return await this.listarPorCampo('vaga_id', vagaId);
+    return await this.candidaturaRepo.listarPorVaga(vagaId);
   }
 
   // Resumo da seleção para o Gerenciar Candidatos: quantidade, preenchidas, restantes, fila.
   async resumoSelecao(vagaId: number, contratanteId: number): Promise<any> {
-    const pool = BaseRepository.getPool() as any;
     const vaga = await this.vagaDe(vagaId);
     if (!vaga) throw new Error('Vaga não encontrada');
     if (Number(vaga.contratante_id) !== Number(contratanteId)) throw new Error('Só o dono da vaga pode ver o resumo');
     const quantidade = Number(vaga.quantidade_vagas || 1);
-    const r = await pool.query(`SELECT COUNT(*) FILTER (WHERE status = 'SELECIONADO')::int AS selecionados, COUNT(*) FILTER (WHERE status = 'ACEITA')::int AS aceitos, COUNT(*) FILTER (WHERE status = 'PENDENTE')::int AS pendentes, COUNT(*) FILTER (WHERE status = 'LISTA_ESPERA')::int AS fila FROM candidaturas WHERE vaga_id = $1`, [vagaId]);
-    const s = r.rows[0] || { selecionados: 0, aceitos: 0, pendentes: 0, fila: 0 };
+    const s = await this.candidaturaRepo.contarResumoSelecao(vagaId);
     const preenchidas = s.selecionados + s.aceitos;
     return { vaga_id: vagaId, quantidade_vagas: quantidade, selecionados: s.selecionados, aceitos: s.aceitos, preenchidas, restantes: Math.max(0, quantidade - preenchidas), pendentes: s.pendentes, lista_espera: s.fila, prazo_confirmacao_horas: await this.prazoConfirmacaoHoras() };
   }
@@ -109,17 +95,7 @@ export class CandidaturaService extends BaseService<any> {
   // valores) + calculo (valor a receber, mesma regra de exibicao do mural).
   async listarMinhas(freelaId: number): Promise<any[]> {
     await this.processarPrazos();
-    const pool = BaseRepository.getPool() as any;
-    const r = await pool.query(
-      `SELECT c.*, v.titulo as vaga_titulo, f.nome as vaga_funcao, v.descricao as vaga_descricao,
-              v.data_inicio as vaga_data_inicio, v.data_fim as vaga_data_fim,
-              v.valor_servico as vaga_valor_servico, v.valor_transporte as vaga_valor_transporte,
-              v.contratante_id as vaga_contratante_id,
-              sv.chave as vaga_status_chave, sv.nome_exibicao as vaga_status_nome
-       FROM candidaturas c JOIN vagas v ON v.id = c.vaga_id LEFT JOIN funcoes f ON f.id = v.funcao_id
-       LEFT JOIN status_vaga sv ON sv.id = v.status_vaga_id
-       WHERE c.freela_id = $1 OR c.usuario_id = $1 ORDER BY c.criado_em DESC`, [freelaId]);
-    const lista = r.rows || [];
+    const lista = await this.candidaturaRepo.listarMinhasEnriquecidas(freelaId);
     const vs = new VagaService();
     for (const c of lista) {
       try {
@@ -132,11 +108,9 @@ export class CandidaturaService extends BaseService<any> {
 
   async criar(dados: any, usuarioId?: number): Promise<any> {
     if (!usuarioId) throw new Error('usuarioId obrigatório para candidatar');
-    const pool = BaseRepository.getPool() as any;
     const vagaId = Number(dados.vaga_id || dados.vagaId);
     if (!vagaId) throw new Error('vaga_id obrigatório');
-    const rv = await pool.query(`SELECT v.*, sv.chave as status_chave, sv.permite_candidatar FROM vagas v JOIN status_vaga sv ON sv.id = v.status_vaga_id WHERE v.id = $1`, [vagaId]);
-    const vaga = rv.rows[0];
+    const vaga = await this.vagaRepo.buscarParaCandidatura(vagaId);
     if (!vaga) throw new Error('Vaga não encontrada');
     if (vaga.permite_candidatar === false) throw new Error(`Vaga com status ${vaga.status_chave} não aceita candidaturas`);
     if (Number(vaga.contratante_id) === Number(usuarioId)) throw new Error('Você não pode se candidatar na sua própria vaga');
@@ -144,27 +118,22 @@ export class CandidaturaService extends BaseService<any> {
     if (vaga.data_limite_candidatura && new Date(vaga.data_limite_candidatura).getTime() < Date.now()) throw new Error('Prazo para se candidatar nesta vaga já encerrou');
     // Fase 2: limite de candidaturas pendentes por freela (PENDENTE + SELECIONADO + LISTA_ESPERA).
     const limite = await this.limitePendentes();
-    const rp = await pool.query(`SELECT COUNT(*)::int AS n FROM candidaturas WHERE (freela_id = $1 OR usuario_id = $1) AND status IN ('PENDENTE','SELECIONADO','LISTA_ESPERA')`, [usuarioId]);
-    if (Number(rp.rows[0]?.n || 0) >= limite) throw new Error(`Você já tem ${limite} candidaturas pendentes. Cancele alguma antes de se candidatar em outra vaga.`);
-    const rexiste = await pool.query(`SELECT id FROM candidaturas WHERE vaga_id = $1 AND (freela_id = $2 OR usuario_id = $2) AND status IN ('PENDENTE','SELECIONADO','LISTA_ESPERA','ACEITA')`, [vagaId, usuarioId]);
-    if (rexiste.rows.length) throw new Error('Você já se candidatou para esta vaga');
+    const pendentes = await this.candidaturaRepo.contarPendentesUsuario(usuarioId);
+    if (pendentes >= limite) throw new Error(`Você já tem ${limite} candidaturas pendentes. Cancele alguma antes de se candidatar em outra vaga.`);
+    if (await this.candidaturaRepo.existeAtiva(vagaId, usuarioId)) throw new Error('Você já se candidatou para esta vaga');
     // Fase 1: vaga já cheia no ato da candidatura -> entra direto na lista de espera.
     const preenchidas = await this.contarPreenchidas(vagaId);
     const quantidade = Number(vaga.quantidade_vagas || 1);
     const mensagem = String(dados.mensagem || dados.mensagem_candidatura || '').slice(0, 500) || null;
     let criada: any;
     if (preenchidas >= quantidade) {
-      const rpos = await pool.query(`SELECT COALESCE(MAX(posicao_lista_espera), 0)::int + 1 AS prox FROM candidaturas WHERE vaga_id = $1 AND status = 'LISTA_ESPERA'`, [vagaId]);
-      const pos = Number(rpos.rows[0]?.prox || 1);
-      const r = await pool.query(`INSERT INTO candidaturas (vaga_id, freela_id, usuario_id, status, mensagem, posicao_lista_espera) VALUES ($1,$2,$2,'LISTA_ESPERA',$3,$4) RETURNING *`, [vagaId, usuarioId, mensagem, pos]);
-      criada = r.rows[0];
+      const pos = await this.candidaturaRepo.proximaPosicaoListaEspera(vagaId);
+      criada = await this.candidaturaRepo.criarListaEspera(vagaId, usuarioId, mensagem, pos);
     } else {
-      const r = await pool.query(`INSERT INTO candidaturas (vaga_id, freela_id, usuario_id, status, mensagem) VALUES ($1,$2,$2,'PENDENTE',$3) RETURNING *`, [vagaId, usuarioId, mensagem]);
-      criada = r.rows[0];
+      criada = await this.candidaturaRepo.criarPendente(vagaId, usuarioId, mensagem);
     }
     if (vaga.status_chave === 'AGUARDANDO_CANDIDATURA') {
-      const rs = await pool.query(`SELECT id FROM status_vaga WHERE chave='AGUARDANDO_ACEITE'`);
-      if (rs.rows[0]) await pool.query(`UPDATE vagas SET status_vaga_id = $1 WHERE id = $2`, [rs.rows[0].id, vagaId]);
+      await this.vagaRepo.atualizarStatusPorChaveSeExistir(vagaId, 'AGUARDANDO_ACEITE');
     }
     return criada;
   }
@@ -174,7 +143,6 @@ export class CandidaturaService extends BaseService<any> {
   // Fase 1: o dono seleciona N candidatos de uma vez. Viram SELECIONADO com prazo.
   // Quem ficou PENDENTE vai para a lista de espera (posição por ordem de chegada).
   async selecionarEmLote(vagaId: number, contratanteId: number, ids: number[]): Promise<any> {
-    const pool = BaseRepository.getPool() as any;
     const vaga = await this.vagaDe(vagaId);
     if (!vaga) throw new Error('Vaga não encontrada');
     if (Number(vaga.contratante_id) !== Number(contratanteId)) throw new Error('Só o dono da vaga pode selecionar');
@@ -184,8 +152,7 @@ export class CandidaturaService extends BaseService<any> {
     const preenchidas = await this.contarPreenchidas(vagaId);
     const restantes = quantidade - preenchidas;
     if (idsLimpos.length > restantes) throw new Error(`Só restam ${restantes} vaga(s). Selecione no máximo ${restantes} candidato(s).`);
-    const r = await pool.query(`SELECT * FROM candidaturas WHERE id = ANY($1::int[]) AND vaga_id = $2 ORDER BY criado_em ASC`, [idsLimpos, vagaId]);
-    const validas = r.rows || [];
+    const validas = await this.candidaturaRepo.listarPorIdsEVaga(idsLimpos, vagaId);
     if (validas.length !== idsLimpos.length) throw new Error('Um ou mais candidatos não pertencem a esta vaga');
     for (const c of validas) {
       if (!['PENDENTE', 'LISTA_ESPERA'].includes(String(c.status || '').toUpperCase())) throw new Error(`Candidatura #${c.id} não pode ser selecionada (status ${c.status})`);
@@ -194,16 +161,16 @@ export class CandidaturaService extends BaseService<any> {
     const prazo = new Date(Date.now() + prazoHoras * 3600 * 1000);
     const selecionados: any[] = [];
     for (const c of validas) {
-      await pool.query(`UPDATE candidaturas SET status = 'SELECIONADO', posicao_lista_espera = NULL, prazo_resposta_ate = $2 WHERE id = $1`, [c.id, prazo]);
+      await this.candidaturaRepo.selecionar(Number(c.id), prazo);
       const freelaId = c.freela_id || c.usuario_id;
       try { await this.notificacaoService.criarNotificacao({ usuario_id: freelaId, tipo: 'CANDIDATURA_SELECIONADA', titulo: `Você foi selecionado! Vaga #${vagaId}`, mensagem: `Você foi selecionado para "${vaga.titulo}". Confirme em até ${prazoHoras}h — sem confirmar, a vaga chama o próximo da fila.`, vaga_id: vagaId, candidatura_id: c.id }); } catch (e: any) { console.error('[CandidaturaService] Erro ignorado anteriormente, agora logado e relancado', e); throw e; }
       selecionados.push({ ...c, status: 'SELECIONADO', prazo_resposta_ate: prazo, posicao_lista_espera: null });
     }
     // Quem ficou PENDENTE vira fila (ordem de chegada).
-    const rp = await pool.query(`SELECT id FROM candidaturas WHERE vaga_id = $1 AND status = 'PENDENTE' ORDER BY criado_em ASC`, [vagaId]);
-    for (const row of rp.rows) {
-      const rpos = await pool.query(`SELECT COALESCE(MAX(posicao_lista_espera), 0)::int + 1 AS prox FROM candidaturas WHERE vaga_id = $1 AND status = 'LISTA_ESPERA'`, [vagaId]);
-      await pool.query(`UPDATE candidaturas SET status = 'LISTA_ESPERA', posicao_lista_espera = $2 WHERE id = $1`, [row.id, Number(rpos.rows[0]?.prox || 1)]);
+    const pendentes = await this.candidaturaRepo.listarIdsPendentesPorVaga(vagaId);
+    for (const row of pendentes) {
+      const posicao = await this.candidaturaRepo.proximaPosicaoListaEspera(vagaId);
+      await this.candidaturaRepo.moverParaListaEspera(Number(row.id), posicao);
     }
     await this.renumerarFila(vagaId);
     await this.atualizarStatusVaga(vagaId);
@@ -212,7 +179,6 @@ export class CandidaturaService extends BaseService<any> {
 
   // Fase 1: freela confirma a seleção -> vira ACEITA e o trampo é gerado (com turnos).
   async confirmarSelecao(candidaturaId: number, freelaId: number): Promise<any> {
-    const pool = BaseRepository.getPool() as any;
     const cand = await this.buscarCandidatura(candidaturaId);
     if (!cand) throw new Error('Candidatura não encontrada');
     const dono = cand.freela_id || cand.usuario_id;
@@ -222,7 +188,7 @@ export class CandidaturaService extends BaseService<any> {
       await this.expirarSelecao(cand);
       throw new Error('Prazo de confirmação expirado. A vaga chamou o próximo da lista de espera.');
     }
-    await pool.query(`UPDATE candidaturas SET status = 'ACEITA', prazo_resposta_ate = NULL WHERE id = $1`, [candidaturaId]);
+    await this.candidaturaRepo.aceitar(candidaturaId);
     const trampoSvc = new TrampoService();
     const trampo: any = await trampoSvc.criar({ vaga_id: cand.vaga_id, freela_id: dono, contratante_id: cand.contratante_id });
     try { await new TrampoTurnoService().gerarParaTrampo(Number(trampo.id ?? trampo.trampoId), Number(dono)); } catch (e: any) { console.error('[CandidaturaService] Erro ignorado anteriormente, agora logado e relancado', e); throw e; }
@@ -239,8 +205,7 @@ export class CandidaturaService extends BaseService<any> {
     const dono = cand.freela_id || cand.usuario_id;
     if (Number(dono) !== Number(freelaId)) throw new Error('Só o freela pode recusar sua seleção');
     if (String(cand.status || '').toUpperCase() !== 'SELECIONADO') throw new Error(`Candidatura não está aguardando confirmação (status ${cand.status})`);
-    const pool = BaseRepository.getPool() as any;
-    await pool.query(`UPDATE candidaturas SET status = 'RECUSADA', motivo_recusa = $2, prazo_resposta_ate = NULL WHERE id = $1`, [candidaturaId, String(motivo || 'Recusada pelo freela').slice(0, 100)]);
+    await this.candidaturaRepo.recusarComMotivo(candidaturaId, String(motivo || 'Recusada pelo freela').slice(0, 100));
     const chamado = await this.promoverProximo(cand.vaga_id);
     await this.atualizarStatusVaga(cand.vaga_id);
     try { await this.notificacaoService.criarNotificacao({ usuario_id: cand.contratante_id, tipo: 'SELECAO_RECUSADA', titulo: `Seleção recusada — Vaga #${cand.vaga_id}`, mensagem: `O freela recusou a seleção em "${cand.vaga_titulo}".${chamado ? ' O próximo da fila foi chamado.' : ''}`, vaga_id: cand.vaga_id, candidatura_id: candidaturaId }); } catch (e: any) { console.error('[CandidaturaService] Erro ignorado anteriormente, agora logado e relancado', e); throw e; }
@@ -249,8 +214,7 @@ export class CandidaturaService extends BaseService<any> {
 
   // Expira UMA seleção (prazo estourou) e chama o próximo. Usado pelo processarPrazos e pelo confirmar atrasado.
   private async expirarSelecao(cand: any): Promise<any> {
-    const pool = BaseRepository.getPool() as any;
-    await pool.query(`UPDATE candidaturas SET status = 'RECUSADA', motivo_recusa = 'Prazo de confirmação expirado', prazo_resposta_ate = NULL WHERE id = $1`, [cand.id]);
+    await this.candidaturaRepo.recusarComMotivo(Number(cand.id), 'Prazo de confirmação expirado');
     const chamado = await this.promoverProximo(cand.vaga_id);
     await this.atualizarStatusVaga(cand.vaga_id);
     const freelaId = cand.freela_id || cand.usuario_id;
@@ -261,10 +225,9 @@ export class CandidaturaService extends BaseService<any> {
   // Fase 1: expira todas as seleções com prazo vencido e chama a fila. Chamada
   // preguiçosamente nas listagens e pelo endpoint (cron) POST /api/candidaturas/processar-prazos.
   async processarPrazos(): Promise<any> {
-    const pool = BaseRepository.getPool() as any;
-    const r = await pool.query(`SELECT c.*, v.contratante_id, v.titulo as vaga_titulo FROM candidaturas c JOIN vagas v ON v.id = c.vaga_id WHERE c.status = 'SELECIONADO' AND c.prazo_resposta_ate IS NOT NULL AND c.prazo_resposta_ate < NOW() ORDER BY c.prazo_resposta_ate ASC LIMIT 100`);
+    const vencidas = await this.candidaturaRepo.listarSelecionadasExpiradas();
     const expiradas: any[] = [];
-    for (const cand of r.rows || []) {
+    for (const cand of vencidas) {
       const chamado = await this.expirarSelecao(cand);
       expiradas.push({ candidatura_id: cand.id, vaga_id: cand.vaga_id, chamado_da_fila: chamado ? chamado.id : null });
     }
@@ -276,17 +239,14 @@ export class CandidaturaService extends BaseService<any> {
     const cand = await this.buscarCandidatura(candidaturaId);
     if (!cand) throw new Error('Candidatura não encontrada');
     if (Number(cand.contratante_id) !== Number(contratanteId)) throw new Error('Só o dono da vaga pode marcar como vista');
-    const pool = BaseRepository.getPool() as any;
-    await pool.query(`UPDATE candidaturas SET visto_em = NOW() WHERE id = $1`, [candidaturaId]);
+    await this.candidaturaRepo.marcarVisto(candidaturaId);
     return { candidatura_id: candidaturaId, visto_em: new Date().toISOString() };
   }
 
   // Fase 1 (caminho legado 1 passo): aceitar direto -> ACEITA + trampo gerado.
   // Mantido porque o botão "Aceitar" do Gerenciar Candidatos e o PUT /status usam ele.
   async aceitar(candidaturaId: number, contratanteId: number): Promise<any> {
-    const pool = BaseRepository.getPool() as any;
-    const rc = await pool.query(`SELECT c.*, v.contratante_id, v.titulo FROM candidaturas c JOIN vagas v ON v.id = c.vaga_id WHERE c.id = $1`, [candidaturaId]);
-    const cand = rc.rows[0];
+    const cand = await this.candidaturaRepo.buscarComVagaTitulo(candidaturaId);
     if (!cand) throw new Error('Candidatura não encontrada');
     if (Number(cand.contratante_id) !== Number(contratanteId)) throw new Error('Só o dono da vaga pode aceitar');
     if (!['PENDENTE', 'LISTA_ESPERA', 'SELECIONADO'].includes(String(cand.status || '').toUpperCase())) throw new Error(`Candidatura não pode ser aceita (status ${cand.status})`);
@@ -295,7 +255,7 @@ export class CandidaturaService extends BaseService<any> {
       const preenchidas = await this.contarPreenchidas(cand.vaga_id);
       if (preenchidas >= Number(vaga?.quantidade_vagas || 1)) throw new Error('Vaga já está cheia. Use a seleção em lote ou aguarde uma vaga abrir.');
     }
-    await pool.query(`UPDATE candidaturas SET status = 'ACEITA', posicao_lista_espera = NULL, prazo_resposta_ate = NULL WHERE id = $1`, [candidaturaId]);
+    await this.candidaturaRepo.aceitar(candidaturaId);
     await this.renumerarFila(cand.vaga_id);
     await this.atualizarStatusVaga(cand.vaga_id);
     const trampoSvc = new TrampoService();
@@ -313,13 +273,12 @@ export class CandidaturaService extends BaseService<any> {
   // Fase 1: dono recusa uma candidatura (PENDENTE / LISTA_ESPERA / SELECIONADO).
   // Recusar um SELECIONADO abre vaga e chama o próximo da fila.
   async recusar(candidaturaId: number, contratanteId: number, motivo?: string): Promise<any> {
-    const pool = BaseRepository.getPool() as any;
     const cand = await this.buscarCandidatura(candidaturaId);
     if (!cand) throw new Error('Candidatura não encontrada');
     if (Number(cand.contratante_id) !== Number(contratanteId)) throw new Error('Só o dono da vaga pode recusar');
     const status = String(cand.status || '').toUpperCase();
     if (!['PENDENTE', 'LISTA_ESPERA', 'SELECIONADO'].includes(status)) throw new Error(`Candidatura não pode ser recusada (status ${status})`);
-    await pool.query(`UPDATE candidaturas SET status = 'RECUSADA', motivo_recusa = $2, posicao_lista_espera = NULL, prazo_resposta_ate = NULL WHERE id = $1`, [candidaturaId, String(motivo || 'Recusada pelo contratante').slice(0, 100)]);
+    await this.candidaturaRepo.recusarComMotivo(candidaturaId, String(motivo || 'Recusada pelo contratante').slice(0, 100));
     await this.renumerarFila(cand.vaga_id);
     let chamado = null;
     if (status === 'SELECIONADO') chamado = await this.promoverProximo(cand.vaga_id);
@@ -330,11 +289,9 @@ export class CandidaturaService extends BaseService<any> {
   }
 
   async cancelar(candidaturaId: number, usuarioId: number, motivo?: string): Promise<any> {
-    const pool = BaseRepository.getPool() as any;
     const cfg = await this.variavelSvc.getConfigCancelamento();
     const { prazoHoras, motivoMin, notificar } = cfg;
-    const rc = await pool.query(`SELECT c.*, v.contratante_id, v.titulo, v.data_inicio, sv.chave as status_vaga_chave FROM candidaturas c JOIN vagas v ON v.id = c.vaga_id JOIN status_vaga sv ON sv.id = v.status_vaga_id WHERE c.id = $1`, [candidaturaId]);
-    const cand = rc.rows[0];
+    const cand = await this.candidaturaRepo.buscarComVaga(candidaturaId);
     if (!cand) throw new Error('Candidatura não encontrada');
     const freelaId = cand.freela_id || cand.usuario_id;
     if (Number(freelaId) !== Number(usuarioId)) throw new Error('Só o freela pode cancelar sua candidatura');
@@ -348,7 +305,7 @@ export class CandidaturaService extends BaseService<any> {
       if (diffHoras < prazoHoras) throw new Error(`Não pode cancelar. Faltam ${diffHoras.toFixed(1)}h para o início. Cancelamento até ${prazoHoras}h antes.`);
       if (notificar) await this.notificacaoService.enviarCancelamentoCandidatura(cand.contratante_id, cand.vaga_id, candidaturaId, cand.titulo, motivo);
     }
-    await pool.query(`UPDATE candidaturas SET status='CANCELADA', motivo_cancelamento=$2, data_cancelamento=NOW(), cancelado_por=$3, posicao_lista_espera=NULL, prazo_resposta_ate=NULL WHERE id=$1`, [candidaturaId, motivo || 'Cancelado pelo freela', usuarioId]);
+    await this.candidaturaRepo.cancelarComMotivo(candidaturaId, motivo || 'Cancelado pelo freela', usuarioId);
     // Reembolso: 100% se nenhum turno confirmado; parcial se algum já confirmado.
     if (statusCand === 'ACEITA') {
       try { const { PagamentoService } = await import('./PagamentoService'); const { PagamentoRepository } = await import('../repositories/PagamentoRepository'); const pg: any = await new PagamentoRepository().buscarPorCandidatura(candidaturaId); if (pg && ['EM_ESCROW', 'AGUARDANDO_PAGAMENTO'].includes(String(pg.status))) await new PagamentoService().reembolsar(Number(pg.id), Number(cand.contratante_id), motivo || 'Candidatura cancelada pelo freela', true); } catch (e: any) { console.error('[Candidatura] reembolso falhou:', e.message); }
@@ -362,9 +319,8 @@ export class CandidaturaService extends BaseService<any> {
   }
 
   async cancelarPorVaga(vagaId: number, usuarioId: number, motivo?: string): Promise<any> {
-    const pool = BaseRepository.getPool() as any;
-    const r = await pool.query(`SELECT id FROM candidaturas WHERE vaga_id=$1 AND (freela_id=$2 OR usuario_id=$2) AND status IN ('PENDENTE','SELECIONADO','LISTA_ESPERA','ACEITA') LIMIT 1`, [vagaId, usuarioId]);
-    if (!r.rows[0]) throw new Error('Candidatura não encontrada');
-    return this.cancelar(r.rows[0].id, usuarioId, motivo);
+    const candidatura = await this.candidaturaRepo.buscarIdAtivaPorVagaUsuario(vagaId, usuarioId);
+    if (!candidatura) throw new Error('Candidatura não encontrada');
+    return this.cancelar(Number(candidatura.id), usuarioId, motivo);
   }
 }

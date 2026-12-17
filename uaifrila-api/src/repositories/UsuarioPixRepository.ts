@@ -35,4 +35,9 @@ export class UsuarioPixRepository extends BaseRepository<UsuarioPixModel> {
     await this.desativarAtivos(usuarioId);
     return true;
   }
+  async buscarAtivoComTitular(usuarioId: number): Promise<any | null> {
+    const r = await this.query(`SELECT up.chave_pix, up.tipo_chave, u.nome_completo FROM usuario_pix up JOIN usuarios u ON u.id = up.usuario_id WHERE up.usuario_id = $1 AND up.ativo = true LIMIT 1`, [usuarioId]);
+    return (r.rows || [])[0] || null;
+  }
+
 }

@@ -11,4 +11,11 @@ export class RepasseRepository extends BaseRepository<RepasseModel> {
     const r = await this.query(`UPDATE repasses SET status = 'PROCESSANDO', atualizado_em = NOW() WHERE id IN (SELECT id FROM repasses WHERE (status = 'AGENDADO' AND agendar_para <= NOW()) OR (status = 'PROCESSANDO' AND atualizado_em < NOW() - INTERVAL '10 minutes') ORDER BY agendar_para ASC LIMIT $1) RETURNING *`, [limite]);
     return this.mapRows(r.rows || []);
   }
+  async marcarPago(id: number, comprovante: any): Promise<void> {
+    await this.query(`UPDATE repasses SET status = 'PAGO', pago_em = NOW(), comprovante = $2, atualizado_em = NOW() WHERE id = $1`, [id, comprovante]);
+  }
+  async registrarFalha(id: number, status: string, tentativas: number, erro: string): Promise<void> {
+    await this.query(`UPDATE repasses SET status = $2, tentativas = $3, erro = $4, agendar_para = CASE WHEN $2 = 'FALHA' THEN NOW() + INTERVAL '30 minutes' ELSE agendar_para END, atualizado_em = NOW() WHERE id = $1`, [id, status, tentativas, erro]);
+  }
+
 }

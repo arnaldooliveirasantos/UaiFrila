@@ -18,7 +18,7 @@ let authToken: string | null = null;
 let carregandoToken: Promise<string | null> | null = null;
 
 // Carrega o token salvo (roda 1 vez, na primeira chamada que precisar).
-async function getToken(): Promise<string | null> {
+export async function getToken(): Promise<string | null> {
   if (authToken) return authToken;
   if (!carregandoToken) {
     carregandoToken = AsyncStorage.getItem(CHAVE_TOKEN).then((t) => {
@@ -42,6 +42,14 @@ export async function setAuthToken(token: string | null): Promise<void> {
 export async function clearAuthToken(): Promise<void> {
   await setAuthToken(null);
 }
+
+// Aliases com os nomes que o AuthContext importa.
+// ANTES o AuthContext importava getToken/setToken/clearAuth, mas este
+// api.ts so exportava setAuthToken/clearAuthToken (getToken era privado)
+// — os 3 chegavam undefined e o login quebrava com
+// "setToken is not a function" logo depois do codigo validar.
+export const setToken = setAuthToken;
+export const clearAuth = clearAuthToken;
 
 // Opcional: chame 1 vez no inicio do App (antes da navegacao) para
 // ja deixar o token em memoria. Nao e obrigatorio — o getToken()
@@ -88,9 +96,17 @@ async function tratarResposta(res: Response): Promise<any> {
   return json;
 }
 
-// PUBLICO — sem token (landing, slides, tipos de usuario, login).
-export async function apiGetPublic(path: string): Promise<any> {
-  const res = await fetch(join(path), { headers: { 'Content-Type': 'application/json' } });
+// PUBLICO — sem token (landing, slides, tipos de usuario, login/codigo).
+// ACEITA o 2o argumento (init): as telas de auth chamam
+// apiGetPublic('/api/auth/solicitar-codigo', { method: 'POST', body: ... }).
+// ANTES a assinatura era so (path) e o init era IGNORADO — tudo saia
+// como GET e a API (so tem POST nessas rotas) devolvia 404/401.
+// Agora repassa method/body/headers para o fetch.
+export async function apiGetPublic(path: string, init: RequestInit = {}): Promise<any> {
+  const res = await fetch(join(path), {
+    ...init,
+    headers: { 'Content-Type': 'application/json', ...((init.headers as any) || {}) },
+  });
   return tratarResposta(res);
 }
 

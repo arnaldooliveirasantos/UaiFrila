@@ -1,5 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import { View, Text, ScrollView, TouchableOpacity, TextInput, Alert } from 'react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { useMostrarAoArrastar } from '../hooks/useMostrarAoArrastar';
 import { useTheme } from '../context/ThemeContext';
 import { apiFetch } from '../services/api';
 
@@ -8,7 +10,9 @@ import { apiFetch } from '../services/api';
 // Passo 2: Dias e turnos (lista de turnos com data, inicio e fim).
 // Passo 3: Valores + revisao. So salva no final (POST /api/vagas).
 export function PublicarVagaPassos({ navigation }: any) {
-  const { styles } = useTheme();
+  const { styles, theme } = useTheme();
+  const insets = useSafeAreaInsets();
+  const { visivel, onScroll } = useMostrarAoArrastar();
   const [passo, setPasso] = useState(0);
   const [categorias, setCategorias] = useState<any[]>([]);
   const [categoriaId, setCategoriaId] = useState<number | null>(null);
@@ -58,8 +62,12 @@ export function PublicarVagaPassos({ navigation }: any) {
   };
   const templatesDaFuncao = funcaoId ? templates.filter((t: any) => Number(t.funcao_id) === Number(funcaoId)) : [];
   return (
-    <ScrollView contentContainerStyle={styles.scroll}>
+    <View style={{ flex: 1 }}>
+    <ScrollView onScroll={onScroll} scrollEventThrottle={16} contentContainerStyle={[styles.scroll, { paddingBottom: 110 }]}>
       <Text style={styles.title}>Publicar vaga — passo {passo + 1} de 3</Text>
+      <View style={{ flexDirection: 'row', gap: 6, marginBottom: 16 }}>
+        {[0, 1, 2].map((i) => (<View key={i} style={{ flex: 1, height: 4, borderRadius: 2, backgroundColor: i <= passo ? '#FFC700' : theme.tracoInativo }} />))}
+      </View>
       {!!erro && <Text style={styles.errorText}>{erro}</Text>}
       {passo === 0 && (<View>
         <Text style={styles.label}>Categoria *</Text>
@@ -88,11 +96,13 @@ export function PublicarVagaPassos({ navigation }: any) {
         <Text style={styles.label}>Valor do transporte (R$)</Text><TextInput value={valorTransporte} onChangeText={setValorTransporte} keyboardType="decimal-pad" style={styles.input} />
         <View style={styles.card}><Text style={styles.subtitle}>{titulo || '(sem título)'}</Text><Text style={styles.subtitle}>{turnos.length} turno(s) • {funcoes.find((f: any) => Number(f.id) === Number(funcaoId))?.nome || ''}</Text></View>
       </View>)}
-      <View style={{ flexDirection: 'row', gap: 12, marginTop: 16 }}>
+    </ScrollView>
+      {/* NOVO MODELO: navegacao dos passos em barra fixa inferior */}
+      <View style={{ position: 'absolute', left: 0, right: 0, bottom: 0, flexDirection: 'row', gap: 12, paddingHorizontal: 16, paddingVertical: 12, paddingBottom: 24 + insets.bottom, borderTopWidth: 1, borderTopColor: theme.border, backgroundColor: theme.card, transform: [{ translateY: visivel ? 0 : 140 }], opacity: visivel ? 1 : 0 }} pointerEvents={visivel ? 'auto' : 'none'}>
         {passo > 0 && (<TouchableOpacity onPress={() => setPasso(passo - 1)} style={[styles.buttonSecondary, { flex: 1 }]}><Text style={styles.buttonSecondaryText}>Voltar</Text></TouchableOpacity>)}
         {passo < 2 && (<TouchableOpacity onPress={() => setPasso(passo + 1)} style={[styles.buttonPrimary, { flex: 1 }]}><Text style={styles.buttonPrimaryText}>Avançar</Text></TouchableOpacity>)}
         {passo === 2 && (<TouchableOpacity onPress={publicar} disabled={publicando} style={[styles.buttonPrimary, { flex: 1 }]}><Text style={styles.buttonPrimaryText}>{publicando ? 'Publicando...' : 'Publicar vaga'}</Text></TouchableOpacity>)}
       </View>
-    </ScrollView>
+    </View>
   );
 }
