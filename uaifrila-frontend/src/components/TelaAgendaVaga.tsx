@@ -21,7 +21,7 @@ const duracaoMin = (hi: string, hf: string) => { const d = paraMin(hf) - paraMin
 const fmtData = (iso: string) => { const [y, m, d] = iso.split('-').map(Number); const dt = new Date(y, m - 1, d); return dt.toLocaleDateString('pt-BR', { weekday: 'short', day: '2-digit', month: '2-digit' }); };
 const fmtHoras = (min: number) => { const h = Math.floor(min / 60); const mm = min % 60; return mm ? `${h}h${String(mm).padStart(2, '0')}` : `${h}h`; };
 function agrupar(turnos: Turno[]): Record<string, Turno[]> { const g: Record<string, Turno[]> = {}; for (const t of turnos) { (g[t.data] = g[t.data] || []).push({ ...t }); } for (const k of Object.keys(g)) g[k].sort((a, b) => paraMin(a.hora_inicio) - paraMin(b.hora_inicio)); return g; }
-export default function TelaAgendaVaga({ turnosIniciais = [], onConfirmar, onCancelar, etapas, etapa, antecedenciaMinutos = 30 }: { turnosIniciais?: Turno[]; onConfirmar: (t: Turno[]) => void; onCancelar: () => void; etapas?: string[]; etapa?: number; antecedenciaMinutos?: number }) {
+export default function TelaAgendaVaga({ turnosIniciais = [], onConfirmar, onCancelar, etapas, etapa, antecedenciaMinutos }: { turnosIniciais?: Turno[]; onConfirmar: (t: Turno[]) => void; onCancelar: () => void; etapas?: string[]; etapa?: number; antecedenciaMinutos: number }) {
   const ETAPAS_AGENDA = etapas || ['O que é a vaga', 'Dias e turnos', 'Endereço e valores', 'Revisão'];
   const ETAPA_AGENDA = etapa ?? 1;
   const styles = useUaiFrilaStyles();

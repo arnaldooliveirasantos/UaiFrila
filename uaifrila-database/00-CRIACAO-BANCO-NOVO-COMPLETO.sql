@@ -1176,7 +1176,9 @@ VALUES
   ('NOTIFICACAO_PAGAMENTO_ANTECEDENCIA_MINUTOS', '60', 60, 'numero', 'Aviso ao contratante X minutos antes de expirar o prazo de pagamento.', 'pagamento', true),
   ('REPASSE_AGUARDAR_MINUTOS', '15', 15, 'numero', 'Repasse ao freela X minutos após confirmação do turno pelo contratante.', 'pagamento', true),
   ('AUTOCONFIRMACAO_TURNO_HORAS', '24', 24, 'numero', 'Turno em AGUARDANDO_CONFIRMACAO confirma sozinho após X horas sem contestação.', 'pagamento', true),
-  ('PIX_VALIDACAO_EMAIL_MINUTOS', '30', 30, 'numero', 'Validade do token de e-mail para confirmar Pix de terceiro.', 'pagamento', true)
+  ('PIX_VALIDACAO_EMAIL_MINUTOS', '30', 30, 'numero', 'Validade do token de e-mail para confirmar Pix de terceiro.', 'pagamento', true),
+  ('CHAT_POLLING_MS', '5000', 5000, 'numero', 'Intervalo de polling do chat em milissegundos.', 'chat', true),
+  ('CAMINHO_LOG_JOBS_WORKER', '/var/logs/uaifrila/jobs-worker', NULL, 'string', 'Diretorio dos logs em arquivo do uaifrila-jobs-worker (um arquivo por dia).', 'log', true)
 ON CONFLICT (chave) DO NOTHING;
 UPDATE variaveis_sistema SET descricao = descricao || ' [DEPRECADA — usar COMISSAO_PLATAFORMA_PERCENTUAL]'
 WHERE chave IN ('TAXA_PLATAFORMA_PERCENTUAL', 'COMISSAO_APLICATIVO') AND descricao NOT LIKE '%DEPRECADA%';

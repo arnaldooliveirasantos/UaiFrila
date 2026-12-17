@@ -8,18 +8,14 @@ import EtapaVagaEnderecoValores from './EtapaVagaEnderecoValores';
 import EtapaVagaRevisao from './EtapaVagaRevisao';
 import type { VagaForm, CalculoBackend } from './Types';
 import { listarCategoriasComFuncoes } from '../../services/FuncoesService'; // Categorias com funcoes (GET /api/categorias-funcao/com-funcoes).
+import { VariavelService } from '../../services/VariavelService';
+import { VARIAVEIS } from '../../config/VariaveisSistema';
 import type { Turno } from '../TelaAgendaVaga';
 
 // ORQUESTRADOR da vaga: guarda TODO o estado, valida cada etapa e so
 // salva na ultima (POST / PUT /api/vagas). As etapas sao arquivos
 // separados em ./vaga/ e so recebem props - nenhuma etapa salva sozinha.
 // Etapa 2 e a propria TelaAgendaVaga (ver vaga/EtapaVagaAgenda.tsx).
-const TAXAS_DEFAULT = { valor_minimo_vaga: 75.00, comissao_percentual: 10.00 };
-function getMinDateTimeLocal(minutos: number): string {
-  const agora = new Date(); agora.setMinutes(agora.getMinutes() + minutos);
-  const pad = (n: number) => n.toString().padStart(2, '0');
-  return `${agora.getFullYear()}-${pad(agora.getMonth() + 1)}-${pad(agora.getDate())}T${pad(agora.getHours())}:${pad(agora.getMinutes())}`;
-}
 function utcParaInputLocal(utc: string): string {
   if (!utc) return '';
   try { const d = new Date(utc); const pad = (n: number) => n.toString().padStart(2, '0'); return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`; } catch { return ''; }
@@ -33,9 +29,9 @@ export default function TelaCadastroVaga(props: any) {
     valorServicoStr: '75,00', valorServicoNum: 75.00, valorTransporteStr: '15,00', valorTransporteNum: 15,
     enderecoId: null, enderecoAtivo: null, quantidadeVagas: 1, dataLimiteCandidatura: '',
   });
-  const [taxas, setTaxas] = useState(TAXAS_DEFAULT);
-  const [antecedenciaMinutos, setAntecedenciaMinutos] = useState(30);
-  const [minDateTime, setMinDateTime] = useState(getMinDateTimeLocal(30));
+  // Sem valor fixo: taxas e antecedência só existem depois de virem da API.
+  const [taxas, setTaxas] = useState<{ valor_minimo_vaga: number; comissao_percentual: number } | null>(null);
+  const [antecedenciaMinutos, setAntecedenciaMinutos] = useState<number | null>(null);
   const [isEditando, setIsEditando] = useState(false);
   const [vagaEdicao, setVagaEdicao] = useState<any>(null);
   const [carregando, setCarregando] = useState(false);
@@ -94,16 +90,18 @@ export default function TelaCadastroVaga(props: any) {
   const templatesDaFuncao = form.funcaoId ? templates.filter((t: any) => Number(t.funcao_id) === Number(form.funcaoId)) : [];
   const carregarVariaveis = async () => {
     try {
-      const data = await apiFetch('/api/variaveis');
-      const vars = data.variaveis || data.data || data || [];
-      const find = (ch: string) => vars.find((x: any) => x.chave === ch);
-      setTaxas({
-        valor_minimo_vaga: parseFloat(find('VALOR_MINIMO_VAGA')?.valor_numerico || '75'),
-        comissao_percentual: parseFloat((find('COMISSAO_PLATAFORMA_PERCENTUAL') || find('COMISSAO_APLICATIVO') || find('TAXA_PLATAFORMA_PERCENTUAL'))?.valor_numerico || '10'),
-      });
-      const ant = find('VAGA_ANTECEDENCIA_MINUTOS');
-      if (ant) { const min = parseInt(ant.valor_numerico || ant.valor); if (min > 0) { setAntecedenciaMinutos(min); setMinDateTime(getMinDateTimeLocal(min)); } }
-    } catch {}
+      const variaveis = new VariavelService();
+      const [valorMinimo, comissao, antecedencia] = await Promise.all([
+        variaveis.buscarNumero(VARIAVEIS.VALOR_MINIMO_VAGA),
+        variaveis.buscarComissaoPlataforma(),
+        variaveis.buscarNumero(VARIAVEIS.VAGA_ANTECEDENCIA_MINUTOS),
+      ]);
+      if (!(antecedencia > 0)) throw new Error('VAGA_ANTECEDENCIA_MINUTOS deve ser maior que zero');
+      setTaxas({ valor_minimo_vaga: valorMinimo, comissao_percentual: comissao });
+      setAntecedenciaMinutos(antecedencia);
+    } catch (e: any) {
+      setErro(e?.message || 'Não foi possível carregar as variáveis da vaga');
+    }
   };
   // EDICAO: o objeto do mural NAO traz a lista de turnos nem o objeto
   // completo do endereco - so endereco_id + campos soltos. Por isso a edicao
@@ -228,8 +226,9 @@ export default function TelaCadastroVaga(props: any) {
     if (!form.titulo || form.titulo.trim().length < 5) return 'Titulo minimo 5 caracteres';
     if (!form.descricao || form.descricao.trim().length < 10) return 'Descricao minima 10 caracteres';
     if (!turnos.length) return 'Defina os dias e turnos da vaga';
+    if (antecedenciaMinutos === null) return 'Variáveis da vaga ainda não carregadas';
     if (!isEditando && inicioWall) { const agora = new Date(); agora.setMinutes(agora.getMinutes() + antecedenciaMinutos); if (new Date(inicioWall) < agora) return `Entrada deve ser > agora + ${antecedenciaMinutos}min`; }
-    if (calculoBackend && !calculoBackend.valor_minimo_valido) return calculoBackend.mensagem_validacao || `Valor mínimo R$ ${taxas.valor_minimo_vaga.toFixed(2)}`;
+    if (calculoBackend && !calculoBackend.valor_minimo_valido) return calculoBackend.mensagem_validacao || (taxas ? `Valor mínimo R$ ${taxas.valor_minimo_vaga.toFixed(2)}` : 'Valor mínimo não carregado');
     if (!Number(form.quantidadeVagas) || Number(form.quantidadeVagas) < 1 || Number(form.quantidadeVagas) > 20) return 'Quantidade de vagas deve ser entre 1 e 20';
     if (form.dataLimiteCandidatura && new Date(form.dataLimiteCandidatura).getTime() < Date.now()) return 'Data limite para candidatar deve ser no futuro';
     if (!form.enderecoId) return 'Selecione um endereço ativo - cadastre um endereço em Perfil se não tiver';
@@ -254,14 +253,15 @@ export default function TelaCadastroVaga(props: any) {
       if (!turnos.length) return 'Defina os dias e turnos da vaga';
       if (turnos.some((x: any) => !(Number(x.valor_servico) > 0))) return 'Todo turno precisa de valor do serviço maior que R$ 0';
       if (turnos.some((x: any) => !x.data || !x.hora_inicio || !x.hora_fim)) return 'Todo turno precisa de data, início e fim';
+      if (antecedenciaMinutos === null) return 'Variáveis da vaga ainda não carregadas';
       if (!isEditando && inicioWall) { const agora = new Date(); agora.setMinutes(agora.getMinutes() + antecedenciaMinutos); if (new Date(inicioWall) < agora) return `Entrada deve ser > agora + ${antecedenciaMinutos}min`; }
-      if (calculoBackend && !calculoBackend.valor_minimo_valido) return calculoBackend.mensagem_validacao || `Valor mínimo R$ ${taxas.valor_minimo_vaga.toFixed(2)}`;
+      if (calculoBackend && !calculoBackend.valor_minimo_valido) return calculoBackend.mensagem_validacao || (taxas ? `Valor mínimo R$ ${taxas.valor_minimo_vaga.toFixed(2)}` : 'Valor mínimo não carregado');
       return null;
     }
     if (n === 2) {
       if (!form.enderecoId) return 'Selecione um endereço ativo - cadastre um endereço em Perfil se não tiver';
       if (valorTotalTurnos <= 0) return 'Valor do serviço deve ser maior que R$ 0 - volte e defina os dias e turnos';
-      if (calculoBackend && !calculoBackend.valor_minimo_valido) return calculoBackend.mensagem_validacao || `Valor mínimo R$ ${taxas.valor_minimo_vaga.toFixed(2)}`;
+      if (calculoBackend && !calculoBackend.valor_minimo_valido) return calculoBackend.mensagem_validacao || (taxas ? `Valor mínimo R$ ${taxas.valor_minimo_vaga.toFixed(2)}` : 'Valor mínimo não carregado');
       return null;
     }
     return validar();
@@ -304,7 +304,9 @@ export default function TelaCadastroVaga(props: any) {
         <WizardIndicador etapas={ETAPAS_VAGA} etapa={etapa} />
         <div className="space-y-5 mt-6">
           {etapa === 0 && <EtapaVagaDados form={form} setForm={setForm} categorias={categorias} categoriaId={categoriaId} onTrocarCategoria={aoTrocarCategoria} funcoes={funcoes} carregandoFuncoes={carregandoFuncoes || carregandoCategorias} templates={templatesDaFuncao} aplicarTemplate={aplicarTemplate} />}
-          {etapa === 1 && <EtapaVagaAgenda turnos={turnos} onConfirmar={(novos: Turno[]) => { setTurnos(novos); setErro(''); setEtapa(2); }} onCancelar={() => { setErro(''); setEtapa(0); }} etapas={ETAPAS_VAGA} etapa={etapa} antecedenciaMinutos={antecedenciaMinutos} />}
+          {etapa === 1 && (antecedenciaMinutos === null
+            ? <div className={styles.errorBox}>Carregando variáveis da vaga...</div>
+            : <EtapaVagaAgenda turnos={turnos} onConfirmar={(novos: Turno[]) => { setTurnos(novos); setErro(''); setEtapa(2); }} onCancelar={() => { setErro(''); setEtapa(0); }} etapas={ETAPAS_VAGA} etapa={etapa} antecedenciaMinutos={antecedenciaMinutos} />)}
           {etapa === 2 && <EtapaVagaEnderecoValores form={form} setForm={setForm} carregandoEnderecoAtivo={carregandoEnderecoAtivo} turnos={turnos} turnosOrdenados={turnosOrdenados} valorTotalTurnos={valorTotalTurnos} calculoBackend={calculoBackend} />}
           {etapa === 3 && <EtapaVagaRevisao form={form} turnos={turnos} turnosOrdenados={turnosOrdenados} valorTotalTurnos={valorTotalTurnos} calculoBackend={calculoBackend} />}
           {etapa !== 1 && <WizardNavegacao etapas={ETAPAS_VAGA} etapa={etapa} onVoltar={voltarEtapa} onAvancar={avancarEtapa} onFinalizar={publicar} finalizarLabel={carregando ? 'Publicando...' : isEditando ? 'Atualizar Vaga' : 'Publicar Vaga'} carregando={carregando} podeFinalizar={!!form.enderecoId && !!form.funcaoId} />}

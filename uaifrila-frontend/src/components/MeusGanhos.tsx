@@ -5,13 +5,13 @@ import { useUaiFrilaStyles } from '../styles/uaifrila.styles';
 // Relatório "Meus Ganhos" - quanto o usuário ganhou fazendo Trampos. SEM MOCK.
 // NO PADRAO DO SISTEMA: tudo via useUaiFrilaStyles() - sem cor hardcoded (text-green-700 / text-red-600 / border-black quebram o tema escuro).
 // Filtros: período (data_inicio/data_fim), status, contratante_id, função, busca.
-// Fonte: GET /api/ganhos/meus (backend calcula bruto - comissão 15% = líquido).
+// Fonte: GET /api/ganhos/meus (backend calcula bruto - comissão da variável do sistema = líquido).
 const fmt = (v: any) => `R$ ${Number(v || 0).toFixed(2).replace('.', ',')}`;
 export default function MeusGanhos() {
   const styles = useUaiFrilaStyles();
   const [ganhos, setGanhos] = useState<any[]>([]);
   const [resumo, setResumo] = useState<any>({ total_bruto: 0, total_comissao: 0, total_liquido: 0, total_trampos: 0, total_horas: 0 });
-  const [comissao, setComissao] = useState(15);
+  const [comissao, setComissao] = useState<number | null>(null);
   const [carregando, setCarregando] = useState(true);
   const [erro, setErro] = useState('');
   const [f, setF] = useState({ data_inicio: '', data_fim: '', status: 'TODOS', contratante_id: '', funcao: '', busca: '' });
@@ -21,17 +21,18 @@ export default function MeusGanhos() {
       const qs = new URLSearchParams();
       for (const [k, v] of Object.entries(f)) if (v) qs.set(k, String(v));
       const data = await apiFetch(`/api/ganhos/meus?${qs.toString()}`);
-      setGanhos(data.ganhos || data.data || []); setResumo(data.resumo || { total_bruto: 0, total_comissao: 0, total_liquido: 0, total_trampos: 0, total_horas: 0 }); setComissao(data.comissao_percentual ?? 15);
+      if (!Array.isArray(data.ganhos) || !data.resumo || !Number.isFinite(Number(data.comissao_percentual))) throw new Error('API de ganhos retornou dados incompletos');
+      setGanhos(data.ganhos); setResumo(data.resumo); setComissao(Number(data.comissao_percentual));
     } catch (e: any) { setErro(e.message || 'Não foi possível carregar os ganhos'); setGanhos([]); } finally { setCarregando(false); }
   }, [f]);
   useEffect(() => { carregar(); }, [carregar]);
   const limpar = () => setF({ data_inicio: '', data_fim: '', status: 'TODOS', contratante_id: '', funcao: '', busca: '' });
   return (<div className={styles.pageContainer}>
-    <div className="flex items-center justify-between mb-6"><h1 className={styles.typography.h1}>Meus Ganhos</h1><span className={styles.badge('success')}>Comissão {comissao}%</span></div>
+    <div className="flex items-center justify-between mb-6"><h1 className={styles.typography.h1}>Meus Ganhos</h1><span className={styles.badge('success')}>Comissão {comissao === null ? '—' : `${comissao}%`}</span></div>
     <div className={styles.card}><div className="grid grid-cols-2 md:grid-cols-4 gap-4">
       <div><div className={styles.typography.caption}>Total líquido</div><div className="font-black text-2xl">{fmt(resumo.total_liquido)}</div></div>
       <div><div className={styles.typography.caption}>Total bruto</div><div className="font-black text-xl">{fmt(resumo.total_bruto)}</div></div>
-      <div><div className={styles.typography.caption}>Comissão ({comissao}%)</div><div className="font-black text-xl">- {fmt(resumo.total_comissao)}</div></div>
+      <div><div className={styles.typography.caption}>Comissão ({comissao === null ? '—' : `${comissao}%`})</div><div className="font-black text-xl">- {fmt(resumo.total_comissao)}</div></div>
       <div><div className={styles.typography.caption}>Trampos / Horas</div><div className="font-black text-xl">{resumo.total_trampos} · {resumo.total_horas}h</div></div>
     </div></div>
     <div className={styles.card + ' mt-4'}><h3 className={styles.typography.h3}>Filtros</h3><div className="grid grid-cols-1 md:grid-cols-3 gap-4 mt-3">
