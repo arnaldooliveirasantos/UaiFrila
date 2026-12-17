@@ -4,7 +4,8 @@
 // cálculo no backend (POST /api/vagas/calcular) e revisão.
 // Variáveis (valor mínimo, comissão, antecedência) vêm da API,
 // sem valor fixo inventado. Edição quando route.params.vaga existe.
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useFocusEffect } from '@react-navigation/native';
 import { Text, TextInput, TouchableOpacity, View } from 'react-native';
 import { useTheme } from '../../context/ThemeContext';
 import { BarraInferior, TelaBase } from '../../components/TelaBase';
@@ -154,6 +155,11 @@ export function TelaPublicar({ route, navigation }: any) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [editando]);
   useEffect(() => { carregar(); }, [carregar]);
+  const primeiraVez = useRef(true);
+  useFocusEffect(useCallback(() => {
+    if (primeiraVez.current) { primeiraVez.current = false; return; }
+    setSucesso(''); setErro('');
+  }, []));
 
   // Cálculo no backend, igual ao web (debounce simples).
   useEffect(() => {
@@ -268,6 +274,11 @@ export function TelaPublicar({ route, navigation }: any) {
       } else {
         const data: any = await VagaService.publicar(payload);
         setSucesso(`Vaga publicada!${data?.calculo ? ` Freela recebe ${formatarReais(data.calculo.freela_recebe_liquido)}` : ''}`);
+        // A aba continua montada: limpa o formulario para a proxima
+        // vaga comecar do zero (endereco selecionado e mantido).
+        setCategoriaId(null); setFuncaoId(null);
+        setTitulo(''); setDescricao(''); setQuantidade('1'); setPrazo('');
+        setTurnos([turnoVazio()]); setCalculo(null); setEtapa(0);
       }
       navigation.navigate('Trampos');
     } catch (err: any) { setErro(err?.message || 'Erro ao publicar vaga'); }
