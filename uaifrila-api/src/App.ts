@@ -644,6 +644,12 @@ export class App {
     this.expressApp.get("/api/trampos/todos", (req, res) =>
       trampoCtrl.listarTodos(req, res),
     );
+    // Meus Trampos (frontend): trampo + turnos + acerto da candidatura.
+    // Controller/Service ja existiam; faltava registrar a rota.
+    this.expressApp.get(
+      "/api/trampos/por-candidatura/:candidaturaId",
+      (req, res) => trampoCtrl.buscarPorCandidatura(req, res),
+    );
     this.expressApp.get("/api/trampos/:id", (req, res) =>
       trampoCtrl.buscarPorId(req, res),
     );

@@ -65,18 +65,31 @@ export class TrampoService extends BaseService<TrampoModel> {
   }
   // Trampo + turnos + acerto de uma candidatura (usado em Meus Trampos).
   async buscarPorCandidatura(candidaturaId: number, usuarioId: number): Promise<any> {
+    if (!Number.isInteger(candidaturaId) || candidaturaId <= 0) {
+      throw Object.assign(new Error('candidaturaId inválido'), { status: 400 });
+    }
     const cand = await this.candidaturaRepo.buscarRawPorId(candidaturaId);
-    if (!cand) throw new Error('Candidatura não encontrada');
-    if (Number(cand.freela_id || cand.usuario_id) !== Number(usuarioId) && Number(cand.contratante_id || 0) !== Number(usuarioId)) {
+    if (!cand) throw Object.assign(new Error('Candidatura não encontrada'), { status: 404 });
+    const freelaId = Number(cand.freela_id || cand.usuario_id);
+    if (freelaId !== Number(usuarioId)) {
       // Dono da vaga: permite ver tambem (contratante_id vem da vaga).
       const contratanteId = await this.vagaRepo.buscarContratanteIdPorId(Number(cand.vaga_id));
-      if (Number(contratanteId) !== Number(usuarioId)) throw new Error('Você não participa deste trampo');
+      if (Number(contratanteId) !== Number(usuarioId)) {
+        throw Object.assign(new Error('Você não participa deste trampo'), { status: 403 });
+      }
     }
-    const trampo = await this.repository.buscarRawPorVagaEFreela(Number(cand.vaga_id), Number(cand.freela_id || cand.usuario_id));
-    if (!trampo) return { trampo: null, turnos: [], valor_a_pagar: 0 };
+    const trampoRaw = await this.repository.buscarRawPorVagaEFreela(Number(cand.vaga_id), freelaId);
+    if (!trampoRaw) return { trampo: null, turnos: [], valor_a_pagar: 0 };
+    // Codigo de inicio/fim e sensivel (TrampoModel marca hidden/mask):
+    // nao vai na resposta desta rota.
+    const { codigo_inicio, codigo_fim, ...trampo } = trampoRaw;
     const turnosRaw = await this.trampoTurnoRepo.listarRawPorTrampo(Number(trampo.id));
     const turnos = turnosRaw.map((x: any) => ({ ...x, data: x.data instanceof Date ? x.data.toISOString().slice(0, 10) : String(x.data).slice(0, 10) }));
-    const valor_a_pagar = turnos.filter((x: any) => String(x.status).toUpperCase() === 'CONCLUIDO').reduce((s: number, x: any) => s + Number(x.valor_servico || 0), 0);
+    // Mesma regra do resumo de acerto (TrampoTurnoService.resumoPagamento):
+    // servico + transporte dos turnos concluidos/confirmados.
+    const valor_a_pagar = turnos
+      .filter((x: any) => ['CONCLUIDO', 'CONFIRMADO', 'AGUARDANDO_CONFIRMACAO'].includes(String(x.status).toUpperCase()))
+      .reduce((s: number, x: any) => s + Number(x.valor_servico || 0) + Number(x.valor_transporte || 0), 0);
     return { trampo, turnos, valor_a_pagar };
   }
   // FASE 4: freela confirma que vai (24h antes do trampo). Só quem participa.
