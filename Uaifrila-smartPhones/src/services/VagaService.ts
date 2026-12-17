@@ -120,7 +120,23 @@ export class VagaService {
     return d.data;
   }
   static async categoriasComFuncoes() {
-    return listaDaApi(await apiFetch('/api/categorias-funcao/com-funcoes'), 'Categorias');
+    // A API devolve linhas planas de categorias_funcao + funcoes
+    // (categoria_id/categoria_nome/funcao_id/funcao_nome); aqui elas
+    // viram categorias agrupadas com as funcoes dentro, que e o
+    // formato que a tela de publicar usa.
+    const linhas = listaDaApi(await apiFetch('/api/categorias-funcao/com-funcoes'), 'Categorias');
+    const mapa = new Map<number, any>();
+    for (const linha of linhas) {
+      const categoriaId = Number(linha.categoria_id);
+      if (!categoriaId) continue;
+      if (!mapa.has(categoriaId)) {
+        mapa.set(categoriaId, { id: categoriaId, nome: linha.categoria_nome, icone: linha.icone ?? null, funcoes: [] });
+      }
+      if (linha.funcao_id) {
+        mapa.get(categoriaId).funcoes.push({ id: Number(linha.funcao_id), nome: linha.funcao_nome, categoria_id: categoriaId });
+      }
+    }
+    return Array.from(mapa.values());
   }
   static async templates() { return listaDaApi(await apiFetch('/api/vaga-templates'), 'Templates'); }
   static async enderecoAtivo() {

@@ -13,7 +13,10 @@ import ReactNativeBiometrics from 'react-native-biometrics';
 import * as Keychain from 'react-native-keychain';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 
-const SERVICO = 'uaifrila-sessao-biometria';
+// v2: a v1 gravou chave RSA com este alias e o AES nao reutiliza a
+// mesma chave (Could not encrypt data with alias). Nome novo = chave nova.
+const SERVICO = 'uaifrila-sessao-biometria-v2';
+const SERVICO_ANTIGO = 'uaifrila-sessao-biometria';
 const CHAVE_ATIVA = 'uaifrila:biometria-ativa';
 const CHAVE_EMAIL = 'uaifrila:biometria-email';
 
@@ -52,11 +55,17 @@ export async function ativarBiometria(email: string, token: string): Promise<voi
     cancelButtonText: 'Cancelar',
   });
   if (!success) throw new Error(error || 'Confirmação cancelada');
+  // Limpa qualquer chave antiga (RSA) antes de gravar a nova (AES).
+  try { await Keychain.resetGenericPassword({ service: SERVICO_ANTIGO }); } catch { /* nada antigo */ }
+  try { await Keychain.resetGenericPassword({ service: SERVICO }); } catch { /* primeira vez */ }
   const gravado = await Keychain.setGenericPassword(email, token, {
     service: SERVICO,
     accessControl: Keychain.ACCESS_CONTROL.BIOMETRY_ANY_OR_DEVICE_PASSCODE,
     accessible: Keychain.ACCESSIBLE.WHEN_PASSCODE_SET_THIS_DEVICE_ONLY,
     authenticationType: Keychain.AUTHENTICATION_TYPE.DEVICE_PASSCODE_OR_BIOMETRICS,
+    // AES obrigatorio: o cofre RSA padrao do Android aceita no maximo
+    // 256 bytes e o token JWT passa disso (IllegalBlockSizeException).
+    storage: Keychain.STORAGE_TYPE.AES,
   });
   if (!gravado) throw new Error('Não foi possível guardar a sessão no aparelho');
   await AsyncStorage.setItem(CHAVE_ATIVA, '1');
@@ -81,6 +90,7 @@ export async function desbloquearComBiometria(): Promise<{ email: string; token:
 
 export async function desativarBiometria(): Promise<void> {
   try { await Keychain.resetGenericPassword({ service: SERVICO }); } catch { /* ja removido */ }
+  try { await Keychain.resetGenericPassword({ service: SERVICO_ANTIGO }); } catch { /* ja removido */ }
   await AsyncStorage.removeItem(CHAVE_ATIVA);
   await AsyncStorage.removeItem(CHAVE_EMAIL);
 }

@@ -71,7 +71,21 @@ export default function TelaCadastroVaga(props: any) {
     setCarregandoFuncoes(true); setCarregandoCategorias(true);
     try {
       const lista = await listarCategoriasComFuncoes();
-      const cats = Array.isArray(lista) ? lista : [];
+      // A API devolve linhas planas de categorias_funcao + funcoes
+      // (categoria_id/categoria_nome/funcao_id/funcao_nome); a tela
+      // trabalha com categorias agrupadas e suas funcoes dentro.
+      const mapa = new Map<number, any>();
+      for (const linha of (Array.isArray(lista) ? lista : [])) {
+        const categoriaId = Number(linha.categoria_id);
+        if (!categoriaId) continue;
+        if (!mapa.has(categoriaId)) {
+          mapa.set(categoriaId, { id: categoriaId, nome: linha.categoria_nome, icone: linha.icone ?? null, funcoes: [] });
+        }
+        if (linha.funcao_id) {
+          mapa.get(categoriaId).funcoes.push({ id: Number(linha.funcao_id), nome: linha.funcao_nome, categoria_id: categoriaId });
+        }
+      }
+      const cats = Array.from(mapa.values());
       setCategorias(cats);
       setFuncoes([]);
       return cats.flatMap((c: any) => c.funcoes || []);
