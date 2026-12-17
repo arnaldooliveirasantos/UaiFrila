@@ -101,7 +101,14 @@ export default function TelaCadastroVaga(props: any) {
     setForm((f: any) => ({ ...f, funcaoId: null }));
   };
   // Templates filtrados pela FUNCAO escolhida (vazio ate escolher a funcao).
-  const templatesDaFuncao = form.funcaoId ? templates.filter((t: any) => Number(t.funcao_id) === Number(form.funcaoId)) : [];
+  // Templates da categoria selecionada: vaga_templates liga na funcao,
+  // entao entram os templates de todas as funcoes da categoria. Com a
+  // funcao escolhida, a lista estreita para os templates dela.
+  const templatesDaFuncao = form.funcaoId
+    ? templates.filter((t: any) => Number(t.funcao_id) === Number(form.funcaoId))
+    : categoriaId
+      ? templates.filter((t: any) => funcoes.some((f: any) => Number(f.id) === Number(t.funcao_id)))
+      : [];
   const carregarVariaveis = async () => {
     try {
       const variaveis = new VariavelService();

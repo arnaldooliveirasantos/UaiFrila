@@ -58,8 +58,14 @@ export function TelaPublicar({ route, navigation }: any) {
     const cat = categorias.find((c: any) => Number(c.id) === Number(categoriaId));
     return cat?.funcoes || [];
   }, [categorias, categoriaId]);
+  // Templates da categoria selecionada (vaga_templates liga na funcao):
+  // sem funcao escolhida, lista os de todas as funcoes da categoria;
+  // com funcao, estreita para os dela.
   const templatesDaFuncao = funcaoId
-    ? templates.filter((t: any) => Number(t.funcao_id) === Number(funcaoId)) : [];
+    ? templates.filter((t: any) => Number(t.funcao_id) === Number(funcaoId))
+    : categoriaId
+      ? templates.filter((t: any) => funcoes.some((f: any) => Number(f.id) === Number(t.funcao_id)))
+      : [];
 
   const turnosValidos: TurnoVaga[] = useMemo(() => turnos
     .filter((t) => t.data && t.hora_inicio && t.hora_fim)

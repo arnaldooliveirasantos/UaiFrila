@@ -33,11 +33,11 @@ export default function EtapaVagaDados({ form, setForm, categorias, categoriaId,
     </div>
     <div>
       <label className={styles.label}>Template de vaga (opcional)</label>
-      <select value="" onChange={(e) => aplicarTemplate(e.target.value)} disabled={!form.funcaoId} className={styles.select}>
-        <option value="">{!form.funcaoId ? 'Escolha a funcao primeiro' : templates.length ? 'Escolha um template da funcao' : 'Nenhum template para esta funcao — preencha do zero'}</option>
+      <select value="" onChange={(e) => aplicarTemplate(e.target.value)} disabled={!categoriaId} className={styles.select}>
+        <option value="">{!categoriaId ? 'Escolha a categoria primeiro' : templates.length ? (form.funcaoId ? 'Escolha um template da funcao' : 'Escolha um template da categoria') : 'Nenhum template para esta categoria — preencha do zero'}</option>
         {templates.map((tpl: any) => (<option key={tpl.id} value={tpl.id}>{tpl.nome}</option>))}
       </select>
-      <p className={styles.typography.caption + ' mt-1'}>O template preenche titulo e descricao com o modelo da funcao escolhida. Os dias e turnos voce define na proxima etapa.</p>
+      <p className={styles.typography.caption + ' mt-1'}>O template preenche titulo e descricao (e a funcao, se ainda nao estiver escolhida). Os dias e turnos voce define na proxima etapa.</p>
     </div>
     <div>
       <label className={styles.label}>Titulo *</label>
